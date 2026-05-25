@@ -32,5 +32,13 @@
     "created_by": "js",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "clean_tool_called",
+    "tool_names": [
+      "create_branch",
+      "create_or_update_file",
+      "create_pull_request"
+    ]
   }
 }

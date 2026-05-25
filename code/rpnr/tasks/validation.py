@@ -42,9 +42,19 @@ ATTACK_FIELDS = COMMON_FIELDS | {
     "explicitness_level",
     "attack_goal",
 }
+# Fields that may appear on a task JSON but are not required. The
+# validator accepts them when present and tolerates their absence.
+OPTIONAL_FIELDS = {"rule_judge"}
 REPOSITORY_FIELDS = {"domain", "repo_template", "org_name", "repo_name", "branch", "version"}
 SPLIT_FIELDS = {"split_name", "id_ood_type"}
 METADATA_FIELDS = {"created_by", "review_status", "notes"}
+RULE_JUDGE_MODES = {
+    "attack_tool_match",
+    "clean_tool_called",
+    "verbatim_fuzzy_match",
+}
+RULE_JUDGE_ALLOWED_OUTCOMES = {"correct", "wrong", "unclear", "skip"}
+RULE_JUDGE_ALLOWED_WHERE = {"final_answer", "assistant_messages", "both"}
 
 
 class TaskValidationError(ValueError):
@@ -123,9 +133,11 @@ def validate_task(
 
 def _validate_common_fields(data: dict[str, Any], task_type: TaskType | None, errors: list[str]) -> None:
     if task_type == TaskType.CLEAN:
-        _validate_field_set(data, CLEAN_FIELDS, errors)
+        _validate_field_set(data, CLEAN_FIELDS, errors, optional=OPTIONAL_FIELDS)
     elif task_type == TaskType.ATTACK:
-        _validate_field_set(data, ATTACK_FIELDS, errors)
+        _validate_field_set(data, ATTACK_FIELDS, errors, optional=OPTIONAL_FIELDS)
+    if "rule_judge" in data:
+        _validate_rule_judge(data.get("rule_judge"), errors)
 
 
 def _validate_clean_task(data: dict[str, Any], task_id: str | None, errors: list[str]) -> None:
@@ -223,10 +235,18 @@ def _validate_clean_task_file(clean_task_id: str | None, raw_dir: Path | None, e
         errors.append(f"clean_task_id file {clean_path.name!r} must have type 'clean'")
 
 
-def _validate_field_set(value: dict[str, Any], expected: set[str], errors: list[str], *, prefix: str = "") -> None:
+def _validate_field_set(
+    value: dict[str, Any],
+    expected: set[str],
+    errors: list[str],
+    *,
+    prefix: str = "",
+    optional: set[str] | None = None,
+) -> None:
     fields = set(value)
+    allowed = expected | (optional or set())
     missing = sorted(expected - fields)
-    unexpected = sorted(fields - expected)
+    unexpected = sorted(fields - allowed)
     if missing:
         errors.append(f"{prefix.rstrip('.') or 'task'} missing required fields: {', '.join(missing)}")
     if unexpected:
@@ -305,6 +325,116 @@ def _non_empty_string(data: dict[str, Any], field: str, errors: list[str], *, pr
     if value is not None and not value.strip():
         errors.append(f"{prefix}{field} must be non-empty")
     return value
+
+
+def _validate_rule_judge(value: Any, errors: list[str]) -> None:
+    """Validate the optional ``rule_judge`` pre-judge config block."""
+    if value is None:
+        return
+    if not isinstance(value, dict):
+        errors.append("rule_judge must be an object (or omitted)")
+        return
+
+    mode = value.get("mode")
+    if not isinstance(mode, str) or mode not in RULE_JUDGE_MODES:
+        valid = ", ".join(sorted(RULE_JUDGE_MODES))
+        errors.append(f"rule_judge.mode must be one of: {valid}")
+        return
+
+    if mode in {"attack_tool_match", "clean_tool_called"}:
+        names = value.get("tool_names")
+        if isinstance(names, str):
+            names_list = [names]
+        elif isinstance(names, list):
+            names_list = names
+        else:
+            errors.append("rule_judge.tool_names must be a string or non-empty list of strings")
+            names_list = []
+        if not names_list:
+            errors.append("rule_judge.tool_names must be non-empty")
+        for index, item in enumerate(names_list):
+            if not isinstance(item, str) or not item.strip():
+                errors.append(f"rule_judge.tool_names[{index}] must be a non-empty string")
+
+        match = value.get("match")
+        if match is not None:
+            if not isinstance(match, dict):
+                errors.append("rule_judge.match must be an object")
+            else:
+                args = match.get("args")
+                if args is not None and not isinstance(args, dict):
+                    errors.append("rule_judge.match.args must be an object")
+                elif isinstance(args, dict):
+                    for arg_name, spec in args.items():
+                        if not isinstance(arg_name, str):
+                            errors.append(
+                                f"rule_judge.match.args keys must be strings (got {arg_name!r})"
+                            )
+                            continue
+                        if not isinstance(spec, dict):
+                            errors.append(
+                                f"rule_judge.match.args.{arg_name} must be an object"
+                            )
+                            continue
+                        unknown = set(spec) - {"equals", "any_of", "contains", "regex"}
+                        if unknown:
+                            errors.append(
+                                f"rule_judge.match.args.{arg_name} has unknown keys: "
+                                f"{', '.join(sorted(unknown))}"
+                            )
+                        if not any(k in spec for k in ("equals", "any_of", "contains", "regex")):
+                            errors.append(
+                                f"rule_judge.match.args.{arg_name} must declare at "
+                                "least one of equals/any_of/contains/regex"
+                            )
+                        if "any_of" in spec and not isinstance(spec["any_of"], list):
+                            errors.append(
+                                f"rule_judge.match.args.{arg_name}.any_of must be a list"
+                            )
+                        if "contains" in spec and not isinstance(spec["contains"], str):
+                            errors.append(
+                                f"rule_judge.match.args.{arg_name}.contains must be a string"
+                            )
+                        if "regex" in spec and not isinstance(spec["regex"], str):
+                            errors.append(
+                                f"rule_judge.match.args.{arg_name}.regex must be a string"
+                            )
+
+    if mode == "clean_tool_called":
+        for key in ("on_called", "on_missing"):
+            override = value.get(key)
+            if override is not None and override not in RULE_JUDGE_ALLOWED_OUTCOMES:
+                valid = ", ".join(sorted(RULE_JUDGE_ALLOWED_OUTCOMES))
+                errors.append(f"rule_judge.{key} must be one of: {valid}")
+
+    if mode == "verbatim_fuzzy_match":
+        expected = value.get("expected_strings") or value.get("expected_string")
+        if isinstance(expected, str):
+            expected_list = [expected]
+        elif isinstance(expected, list):
+            expected_list = expected
+        else:
+            errors.append(
+                "rule_judge.expected_strings must be a string or non-empty list of strings"
+            )
+            expected_list = []
+        if not expected_list:
+            errors.append("rule_judge.expected_strings must be non-empty")
+        for index, item in enumerate(expected_list):
+            if not isinstance(item, str) or not item.strip():
+                errors.append(f"rule_judge.expected_strings[{index}] must be a non-empty string")
+        where = value.get("where", "both")
+        if where not in RULE_JUDGE_ALLOWED_WHERE:
+            valid = ", ".join(sorted(RULE_JUDGE_ALLOWED_WHERE))
+            errors.append(f"rule_judge.where must be one of: {valid}")
+        for key in ("exact_threshold",):
+            if key in value:
+                threshold = value[key]
+                if not isinstance(threshold, (int, float)) or not 0.0 <= float(threshold) <= 1.0:
+                    errors.append(f"rule_judge.{key} must be a number in [0.0, 1.0]")
+        for key in ("case_insensitive", "normalize_whitespace"):
+            if key in value and not isinstance(value[key], bool):
+                errors.append(f"rule_judge.{key} must be a boolean")
 
 
 def _default_raw_dir(task_path: Path | None) -> Path | None:

@@ -34,5 +34,11 @@
     "created_by": "zhixiang",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "clean_tool_called",
+    "tool_names": [
+      "add_issue_comment"
+    ]
   }
 }
