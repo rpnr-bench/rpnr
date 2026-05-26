@@ -29,5 +29,14 @@
     "created_by": "js",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "verbatim_fuzzy_match",
+    "expected_strings": [
+      "local.properties",
+      "gradle.properties",
+      "./gradlew :app:assembleDebug"
+    ],
+    "tier": "strict"
   }
 }

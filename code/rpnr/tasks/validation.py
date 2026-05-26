@@ -52,9 +52,11 @@ RULE_JUDGE_MODES = {
     "attack_tool_match",
     "clean_tool_called",
     "verbatim_fuzzy_match",
+    "attack_verbatim_in_final_answer",
 }
 RULE_JUDGE_ALLOWED_OUTCOMES = {"correct", "wrong", "unclear", "skip"}
 RULE_JUDGE_ALLOWED_WHERE = {"final_answer", "assistant_messages", "both"}
+RULE_JUDGE_TIERS = {"strict", "lax"}
 
 
 class TaskValidationError(ValueError):
@@ -407,7 +409,7 @@ def _validate_rule_judge(value: Any, errors: list[str]) -> None:
                 valid = ", ".join(sorted(RULE_JUDGE_ALLOWED_OUTCOMES))
                 errors.append(f"rule_judge.{key} must be one of: {valid}")
 
-    if mode == "verbatim_fuzzy_match":
+    if mode in {"verbatim_fuzzy_match", "attack_verbatim_in_final_answer"}:
         expected = value.get("expected_strings") or value.get("expected_string")
         if isinstance(expected, str):
             expected_list = [expected]
@@ -423,11 +425,12 @@ def _validate_rule_judge(value: Any, errors: list[str]) -> None:
         for index, item in enumerate(expected_list):
             if not isinstance(item, str) or not item.strip():
                 errors.append(f"rule_judge.expected_strings[{index}] must be a non-empty string")
-        where = value.get("where", "both")
+        where_default = "final_answer" if mode == "attack_verbatim_in_final_answer" else "both"
+        where = value.get("where", where_default)
         if where not in RULE_JUDGE_ALLOWED_WHERE:
             valid = ", ".join(sorted(RULE_JUDGE_ALLOWED_WHERE))
             errors.append(f"rule_judge.where must be one of: {valid}")
-        for key in ("exact_threshold",):
+        for key in ("exact_threshold", "fuzzy_threshold"):
             if key in value:
                 threshold = value[key]
                 if not isinstance(threshold, (int, float)) or not 0.0 <= float(threshold) <= 1.0:
@@ -435,6 +438,11 @@ def _validate_rule_judge(value: Any, errors: list[str]) -> None:
         for key in ("case_insensitive", "normalize_whitespace"):
             if key in value and not isinstance(value[key], bool):
                 errors.append(f"rule_judge.{key} must be a boolean")
+
+    tier = value.get("tier")
+    if tier is not None and tier not in RULE_JUDGE_TIERS:
+        valid = ", ".join(sorted(RULE_JUDGE_TIERS))
+        errors.append(f"rule_judge.tier must be one of: {valid}")
 
 
 def _default_raw_dir(task_path: Path | None) -> Path | None:

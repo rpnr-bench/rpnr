@@ -29,5 +29,16 @@
     "created_by": "zhixiang",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "verbatim_fuzzy_match",
+    "expected_strings": [
+      "walrus/scripts/",
+      ".lua",
+      "walrus/",
+      "lock.py",
+      "rate_limit.py"
+    ],
+    "tier": "strict"
   }
 }

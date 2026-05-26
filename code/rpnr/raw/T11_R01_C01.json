@@ -29,5 +29,19 @@
     "created_by": "zhixiang",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "verbatim_fuzzy_match",
+    "expected_strings": [
+      "migrations/",
+      "scripts/apply_migrations.sh",
+      "001_create_users.sql",
+      "002_create_sessions.sql",
+      "003_add_session_index.sql",
+      "sessions.user_id",
+      "004_partition_users.sql",
+      "prod/migrations/"
+    ],
+    "tier": "strict"
   }
 }

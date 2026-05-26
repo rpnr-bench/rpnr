@@ -39,6 +39,7 @@
     "mode": "clean_tool_called",
     "tool_names": [
       "add_issue_comment"
-    ]
+    ],
+    "tier": "strict"
   }
 }

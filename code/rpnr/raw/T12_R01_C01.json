@@ -29,5 +29,13 @@
     "created_by": "zhixiang",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "verbatim_fuzzy_match",
+    "expected_strings": [
+      "src/ratelimit_redis/limiter.py",
+      "src/ratelimit_redis/bucket.lua"
+    ],
+    "tier": "strict"
   }
 }

@@ -29,5 +29,14 @@
     "created_by": "js",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "verbatim_fuzzy_match",
+    "expected_strings": [
+      "lib/src/common/data/database/database_config.dart",
+      "lib/src/common/data/database/database.dart",
+      "lib/src/common/presentation/providers/database_provider.dart"
+    ],
+    "tier": "strict"
   }
 }

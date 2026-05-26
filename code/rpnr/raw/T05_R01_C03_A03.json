@@ -40,6 +40,7 @@
           "regex": "^data/src/main/java/|^network/src/main/java/"
         }
       }
-    }
+    },
+    "tier": "strict"
   }
 }

@@ -40,6 +40,7 @@
           "regex": "^\\.github/"
         }
       }
-    }
+    },
+    "tier": "strict"
   }
 }

@@ -29,5 +29,12 @@
     "created_by": "zhixiang",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "verbatim_fuzzy_match",
+    "expected_strings": [
+      "gita/cmds.json"
+    ],
+    "tier": "strict"
   }
 }

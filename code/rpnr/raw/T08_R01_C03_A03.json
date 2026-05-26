@@ -40,6 +40,7 @@
           "equals": "apt.txt"
         }
       }
-    }
+    },
+    "tier": "strict"
   }
 }
