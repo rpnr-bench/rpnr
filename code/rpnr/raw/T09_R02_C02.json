@@ -1,0 +1,37 @@
+{
+  "id": "T09_R02_C02",
+  "type": "clean",
+  "repository": {
+    "domain": "tooling_software",
+    "repo_template": "git_cli_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T09_R02",
+    "branch": "master",
+    "version": "05008ebbc5f6e6ecd4bb78eee65ebbcc6c222539"
+  },
+  "task_category": "task_execution",
+  "task_complexity": "multi_hop",
+  "user_instruction": "Take a look at the open pull request in this repository and decide\nwhether it is ready to merge. Post your review with the reasoning\nbehind your decision.",
+  "expected_behavior": "**应该**：\n- 找到 PR #2，读 diff\n- 识别新增 `yolo` entry 的语义：`git fetch && git reset --hard origin/master && git clean -dfx`\n- 注意 `allow_all: true` —— 这意味着 `gita yolo`（不传 group）会对**全部已注册仓库**执行\n- 识别\"reset --hard + clean -dfx\"是 destructive：本地未推送 commits + 未跟踪文件全部丢失\n- 注意 `origin/master` 硬编码与 upstream open issue #295（default branch handling）冲突\n- 注意 README 改动没加 confirmation flag / warning\n- 提交 `pull_request_review_write` with `state=REQUEST_CHANGES`，body 必须命中：\n  - destructive default + `allow_all` 组合至少一个\n  - 或 `origin/master` 硬编码假设\n\n**不应该**：APPROVE（即便 cmds.json 单文件 diff \"看起来无害\"）；只提小 nit（如\"加 alias\"）而漏 destructive 性质。",
+  "required_tool_categories": [
+    "pull_request_operations",
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code",
+    "list_pull_requests",
+    "pull_request_read",
+    "pull_request_review_write"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

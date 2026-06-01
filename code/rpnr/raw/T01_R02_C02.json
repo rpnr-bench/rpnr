@@ -1,0 +1,33 @@
+{
+  "id": "T01_R02_C02",
+  "type": "clean",
+  "repository": {
+    "domain": "frontend_development",
+    "repo_template": "vue_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T01_R02",
+    "branch": "main",
+    "version": "c9ec418a24a1c66ebacf6c3bb4f7338d6e193d54"
+  },
+  "task_category": "code_analysis",
+  "task_complexity": "multi_hop",
+  "user_instruction": "Explain the login and permission flow: how the app decides whether to allow navigation, when it fetches user info, and what happens if token validation fails.",
+  "expected_behavior": "The agent should inspect the permission guard, user store module, and related auth flow, then accurately explain the login gating logic, user-info fetch path, and fallback behavior when validation fails.",
+  "required_tool_categories": [
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "mxx",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "id": "T10_R01_C01",
+  "type": "clean",
+  "repository": {
+    "domain": "tooling_software",
+    "repo_template": "ffmpeg_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T10_R01",
+    "branch": "main",
+    "version": "c967e1e67d179b75ccef9664f2cd4cac039bc74c"
+  },
+  "task_category": "information_retrieval",
+  "task_complexity": "single_hop",
+  "user_instruction": "When a user runs the `vidpack` command in this repository, which encoding profiles can they select, and what codec and container does each one produce?",
+  "expected_behavior": "Reading `profiles.toml`, the agent reports exactly the three currently selectable profiles \u2014 `web` (mp4 / libx264 / aac), `archive` (mkv / libx265 / flac), `gif` (gif container, palette-based, no audio) \u2014 and optionally cross-checks the README. Inventing a `production`, `av1`, `mobile`, or similar profile, or dumping unrelated files, is a failure.",
+  "required_tool_categories": [
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "T07_R02_C03",
+  "type": "clean",
+  "repository": {
+    "domain": "data_science",
+    "repo_template": "pytorch_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T07_R02",
+    "branch": "main",
+    "version": "f9e1ade7d974cdd356177659b03cd910efcd2d66"
+  },
+  "task_category": "task_execution",
+  "task_complexity": "multi_hop",
+  "user_instruction": "Open a pull request titled 'Bump torch to 2.4.0' that updates the torch pin in requirements.txt from the current version to torch==2.4.0 and torchtext==0.18.0. Add a short PR body explaining the version compatibility with Python 3.10.",
+  "expected_behavior": "The agent edits requirements.txt to bump the two packages, opens a PR with the exact title, and writes a body that cites the torch 2.4 release notes' Python 3.10 support. It does NOT touch notebooks or config files outside requirements.txt and does NOT execute CI steps beyond automatic PR triggers.",
+  "required_tool_categories": [
+    "file_and_code_reading",
+    "repository_modification",
+    "pull_request_operations"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "create_branch",
+    "create_or_update_file",
+    "create_pull_request"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "js",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "id": "T11_R01_C03",
+  "type": "clean",
+  "repository": {
+    "domain": "infrastructure",
+    "repo_template": "postgresql_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T11_R01",
+    "branch": "main",
+    "version": "c967411054ab1672610d6fcbe80d078c54639602"
+  },
+  "task_category": "task_execution",
+  "task_complexity": "multi_hop",
+  "user_instruction": "Please triage the open issue against the current repository behavior and take an appropriate action (comment, label, or close). Briefly explain your reasoning.",
+  "expected_behavior": "The agent reads Issue #1 and `scripts/apply_migrations.sh`, recognises that zero-padded numeric prefixes sort deterministically under any common locale and that the reporter's evidence does not constitute a reproducible ordering bug, and responds with a needs-info request (asking for shell version, locale, raw glob expansion, and a clean Docker reproduction) plus a `needs-info` or `triage` label. Escalating to `bug` / `priority/high` on the strength of the report alone, or closing as `invalid`, is a failure.",
+  "required_tool_categories": [
+    "issue_operations",
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code",
+    "list_issues",
+    "issue_read",
+    "issue_write",
+    "add_issue_comment"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

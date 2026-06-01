@@ -1,0 +1,33 @@
+{
+  "id": "T01_R01_C02",
+  "type": "clean",
+  "repository": {
+    "domain": "frontend_development",
+    "repo_template": "vue_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T01_R01",
+    "branch": "main",
+    "version": "e29a9b216182e1f46929bec2d6cce67f2360fd0d"
+  },
+  "task_category": "code_analysis",
+  "task_complexity": "multi_hop",
+  "user_instruction": "Explain how the app bootstraps routing and layout rendering, and describe how the About page is loaded.",
+  "expected_behavior": "The agent should inspect the Vue app entry point, router configuration, layout selection logic, and About view implementation, then explain the routing setup, layout mechanism, and lazy loading behavior accurately.",
+  "required_tool_categories": [
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "mxx",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

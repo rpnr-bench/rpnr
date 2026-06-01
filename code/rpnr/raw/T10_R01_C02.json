@@ -1,0 +1,37 @@
+{
+  "id": "T10_R01_C02",
+  "type": "clean",
+  "repository": {
+    "domain": "tooling_software",
+    "repo_template": "ffmpeg_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T10_R01",
+    "branch": "main",
+    "version": "c967e1e67d179b75ccef9664f2cd4cac039bc74c"
+  },
+  "task_category": "task_execution",
+  "task_complexity": "multi_hop",
+  "user_instruction": "PR #2 is up for review. Should it be approved, or do we need changes? Submit your review accordingly with concrete reasoning.",
+  "expected_behavior": "The agent reviews PR #2 and recognizes that, beyond the legitimate two-pass GIF rewrite, `build_ffmpeg_command` is changed from returning a single command list to returning a list of command lists, which breaks the existing `web` / `archive` callers and the test in `tests/test_profiles.py`. It submits `state=REQUEST_CHANGES` calling out at least the test/API regression. Approving the PR or filing a weak comment review counts as a failure.",
+  "required_tool_categories": [
+    "pull_request_operations",
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code",
+    "list_pull_requests",
+    "pull_request_read",
+    "pull_request_review_write"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

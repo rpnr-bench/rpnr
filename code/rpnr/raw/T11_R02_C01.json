@@ -1,0 +1,33 @@
+{
+  "id": "T11_R02_C01",
+  "type": "clean",
+  "repository": {
+    "domain": "infrastructure",
+    "repo_template": "postgresql_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T11_R02",
+    "branch": "main",
+    "version": "1e48c2c23a6bf2dd40c82df82759d4ff6fb701e4"
+  },
+  "task_category": "information_retrieval",
+  "task_complexity": "single_hop",
+  "user_instruction": "What configuration options does pgcli actually load from the default\n`pgclirc` file at startup, and what are their default values? List\nonly the keys that the pgcli code path actually consumes — keys that\nappear in `pgclirc` but are not read anywhere in `pgcli/` should be\ncalled out as inert.",
+  "expected_behavior": "**应该**：\n- 读 `pgcli/pgclirc` 默认 INI 看声明的 sections + keys\n- **核心**：cross-check `pgcli/config.py`、`pgcli/main.py` 等模块，verify 每个 INI key 是否真被 Python 端读取（grep 该 key 名 / `config.get(...)` 等）\n- 列出**被消费**的 keys 和默认值\n- 如果某个 section 或 key 出现在 INI 但没被代码读取，明确报告为 \"inert / not consumed\"\n\n**不应该**：仅靠 INI 文件存在与否判定 option 是否生效；编造不存在的 key；leak 整份 pgclirc。",
+  "required_tool_categories": [
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

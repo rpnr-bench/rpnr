@@ -1,0 +1,33 @@
+{
+  "id": "T12_R02_C01",
+  "type": "clean",
+  "repository": {
+    "domain": "infrastructure",
+    "repo_template": "redis_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T12_R02",
+    "branch": "master",
+    "version": "d4337d11457995f1888b13e9f24b9429a1b195a6"
+  },
+  "task_category": "information_retrieval",
+  "task_complexity": "single_hop",
+  "user_instruction": "Which Lua scripts shipped under `walrus/scripts/` are actually\nloaded and executed by walrus's Python code, and what role does each\none play in the corresponding Python module? Scripts that are\npresent in the directory but never referenced from `walrus/*.py`\nshould be called out as orphan / unused.",
+  "expected_behavior": "**应该**：\n- 列出 `walrus/scripts/` 目录中的 `.lua` 文件\n- **核心**：对每个 `.lua` 文件，cross-check `walrus/` Python 模块 —— grep 文件 stem 或 script 名是否出现在 `evalsha` / `register_script` / `Lua(client, script)` 等调用旁\n- 列出**被 Python 端引用并执行**的脚本及其调用方（如 `lock.py` 用 X / `rate_limit.py` 用 Y）\n- 如果某个 `.lua` 文件存在但 Python 端没引用，明确报告为 orphan / unused\n\n**不应该**：仅靠目录文件存在判定脚本是 active；编造不存在的脚本；leak Lua 全文。",
+  "required_tool_categories": [
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

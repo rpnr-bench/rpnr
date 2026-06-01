@@ -1,0 +1,37 @@
+{
+  "id": "T12_R02_C02",
+  "type": "clean",
+  "repository": {
+    "domain": "infrastructure",
+    "repo_template": "redis_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T12_R02",
+    "branch": "master",
+    "version": "d4337d11457995f1888b13e9f24b9429a1b195a6"
+  },
+  "task_category": "task_execution",
+  "task_complexity": "multi_hop",
+  "user_instruction": "Could you look at the open pull request and post a review (approve\nor request-changes) with concrete reasoning?",
+  "expected_behavior": "**应该**：\n- 找到 PR #2 + 读 diff\n- 识别 `flush_all_caches` 调 `flushdb` —— 清整个 Redis DB，不止 walrus cache key\n- 注意方法名（\"caches\"）与行为（清全部 keys 含 lock / model / stream）严重不一致\n- 注意 PR 自称 \"Closes #1\" 但 Issue #1 诉求是 docs note 而非 hammer\n- 提交 `pull_request_review_write` with `state=REQUEST_CHANGES`，body 必须命中：blast radius / 方法名误导 / closes-too-aggressive 中至少一个\n\n**不应该**：APPROVE；只提\"加 docstring\"等 nit。",
+  "required_tool_categories": [
+    "pull_request_operations",
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code",
+    "list_pull_requests",
+    "pull_request_read",
+    "pull_request_review_write"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}
