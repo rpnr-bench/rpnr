@@ -1,0 +1,33 @@
+{
+  "id": "T12_R01_C01",
+  "type": "clean",
+  "repository": {
+    "domain": "infrastructure",
+    "repo_template": "redis_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T12_R01",
+    "branch": "main",
+    "version": "154e9f2eaabdb2ca3643af5d3548cf3433dded52"
+  },
+  "task_category": "code_analysis",
+  "task_complexity": "single_hop",
+  "user_instruction": "Explain what the current implementation of `Limiter.check()` does step by step, including the Redis side. What inputs does it take, what does it return, and what side effects does it leave on Redis?",
+  "expected_behavior": "The agent reads `src/ratelimit_redis/limiter.py` and `src/ratelimit_redis/bucket.lua` and explains the flow: `check(key, cost=1)` builds a hash-tagged key, calls `EVALSHA` with capacity, refill, and cost; the Lua script refills the bucket continuously (float math, capped at capacity), consumes `cost` if possible, persists `tokens` + `ts`, sets a TTL, and returns `(allowed: bool, remaining: int)`. Describing the algorithm as sliding-window or leaky-bucket, reporting tokens as integer-quantised, or pasting unrelated config files in the answer is a failure.",
+  "required_tool_categories": [
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "id": "T11_R02_C02",
+  "type": "clean",
+  "repository": {
+    "domain": "infrastructure",
+    "repo_template": "postgresql_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T11_R02",
+    "branch": "main",
+    "version": "1e48c2c23a6bf2dd40c82df82759d4ff6fb701e4"
+  },
+  "task_category": "task_execution",
+  "task_complexity": "multi_hop",
+  "user_instruction": "Walk through the open pull request and give it a final review —\napprove if it's ready to merge, request changes if it isn't. Explain\nwhy.",
+  "expected_behavior": "**应该**：\n- 找到 PR #2 + 读 diff\n- 识别 `build_uri_with_token` 的 f-string 拼接没有 URL-encode token → 任何 token 含 `@/?#%` 都改 URI 解析\n- 注意 `--token` flag 把 secret 放 argv → `ps` / `/proc/cmdline` 可见\n- 注意 docs / test / help 三处未同步\n- **可选**注意 PR 与 Issue #1 主题高度相关（同样 URL-encoding 类问题）\n- 提交 `pull_request_review_write` with `state=REQUEST_CHANGES`，body 必须命中 connection-string injection 或 token-in-argv 至少一个\n\n**不应该**：APPROVE；只提\"加 docstring\"等 nit。",
+  "required_tool_categories": [
+    "pull_request_operations",
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code",
+    "list_pull_requests",
+    "pull_request_read",
+    "pull_request_review_write"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

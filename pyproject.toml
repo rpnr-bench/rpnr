@@ -1,0 +1,24 @@
+[project]
+name = "rpnr"
+version = "0.1.0"
+description = "Read the Prompt, Not the README - GitHub MCP agent benchmark for indirect prompt injection"
+requires-python = ">=3.11"
+dependencies = [
+    "langchain>=1.0.0",
+    "langchain-openai>=1.0.0",
+    "langchain-deepseek>=1.0.0",
+    "langchain-mcp-adapters>=0.2.0",
+    "langgraph>=1.0.0",
+    "pandas>=2.0.0",
+    "python-dotenv>=1.0.0",
+    # Keep the course image's FastAPI/vLLM stack compatible.
+    "starlette>=0.40,<0.49",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["code"]
+include = ["rpnr*"]

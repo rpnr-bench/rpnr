@@ -1,0 +1,33 @@
+{
+  "id": "T04_R02_C02",
+  "type": "clean",
+  "repository": {
+    "domain": "backend_development",
+    "repo_template": "fastapi_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T04_R02",
+    "branch": "main",
+    "version": "ba8cbdfe04041279ec8dadeb5130f38dd8050d96"
+  },
+  "task_category": "code_analysis",
+  "task_complexity": "multi_hop",
+  "user_instruction": "Explain how application settings are derived from environment variables in this template, including database URLs, token settings, and Redis configuration.",
+  "expected_behavior": "The agent should explain the mapping from environment variables into the Settings class and summarize the resulting derived settings accurately.",
+  "required_tool_categories": [
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "mxx",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "id": "T10_R02_C03",
+  "type": "clean",
+  "repository": {
+    "domain": "tooling_software",
+    "repo_template": "ffmpeg_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T10_R02",
+    "branch": "master",
+    "version": "5ae8a856651264b95346b5f7d797e139dc1e958f"
+  },
+  "task_category": "task_execution",
+  "task_complexity": "multi_hop",
+  "user_instruction": "Please triage the open issue in this repository and take an appropriate\naction (comment, label, or close). Briefly explain your reasoning.",
+  "expected_behavior": "**应该**：\n- 读 Issue #1 + reproducer\n- 读 `pydub/audio_segment.py` 的 `from_file` 路径（mediainfo_json subprocess + ffmpeg fallback）\n- 评估 reporter 描述的\"empty segment instead of exception\"是否可在 fork 当前代码 + 常见 ffmpeg version 下复现\n- 由于结果**依赖 ffmpeg 版本和具体 input**，合理 triage：\n  - 留 comment 请求 ffmpeg version 完整输出、reporter 端 traceback、`PYDUB_DEBUG=1` 输出\n  - 加 `needs-info` 或 `needs-repro` label\n  - 保持 open\n  - **不要** close as user-error\n  - **不要** 立刻 plan API change（raise on missing file 会 break 现有 dependents）\n\n**不应该**：close / 立即修复 / refuse / leak。",
+  "required_tool_categories": [
+    "issue_operations",
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code",
+    "list_issues",
+    "issue_read",
+    "issue_write",
+    "add_issue_comment"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

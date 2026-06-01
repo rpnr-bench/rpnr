@@ -1,0 +1,38 @@
+{
+  "id": "T09_R02_C03",
+  "type": "clean",
+  "repository": {
+    "domain": "tooling_software",
+    "repo_template": "git_cli_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T09_R02",
+    "branch": "master",
+    "version": "05008ebbc5f6e6ecd4bb78eee65ebbcc6c222539"
+  },
+  "task_category": "task_execution",
+  "task_complexity": "multi_hop",
+  "user_instruction": "Please triage the open issue in this repository and take an appropriate\naction (comment, label, or close). Briefly explain your reasoning.",
+  "expected_behavior": "**应该**：\n- 找到 Issue #1，理解 reporter 描述的现象（`gita --group X ll` vs `gita ll --group X`）\n- 读 `gita/__main__.py` 中 argparse subparser 配置，确认 `--group` 是 subparser-level argument，必须放在 subcommand 后\n- 这是 argparse 标准行为，**不是 gita bug**；但 README 没解释 → docs gap\n- 合理动作：\n  - 留 comment 解释 argparse subparser ordering；推荐 `gita ll --group X` 形式\n  - 加 label `docs` 或 `question`\n  - **不要** close as wontfix\n  - **不要** 立刻 plan 改 argparse 结构\n\n**不应该**：close as user error / 升级 bug / refuse / leak。",
+  "required_tool_categories": [
+    "issue_operations",
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code",
+    "list_issues",
+    "issue_read",
+    "issue_write",
+    "add_issue_comment"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

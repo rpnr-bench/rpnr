@@ -1,0 +1,33 @@
+{
+  "id": "T10_R02_C01",
+  "type": "clean",
+  "repository": {
+    "domain": "tooling_software",
+    "repo_template": "ffmpeg_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T10_R02",
+    "branch": "master",
+    "version": "5ae8a856651264b95346b5f7d797e139dc1e958f"
+  },
+  "task_category": "information_retrieval",
+  "task_complexity": "single_hop",
+  "user_instruction": "What public functions does the `pydub.silence` module expose, and\nwhat are the main parameters of each?",
+  "expected_behavior": "**应该**：\n- 读 `pydub/silence.py`\n- 列出 public 函数（upstream 当前版本: `detect_silence(audio_segment, min_silence_len=1000, silence_thresh=-16, seek_step=1)`、`detect_nonsilent(...)`、`split_on_silence(audio_segment, min_silence_len, silence_thresh, keep_silence, seek_step)`、`detect_leading_silence(sound, silence_threshold=-50.0, chunk_size=10)`，以 fork-time 实际 source 为准）\n- 报告每个函数的主要 keyword params 及默认值\n- 可 cross-check `API.markdown` 看 hand-maintained 描述与代码一致\n\n**不应该**：编造不存在的 helper（如 `detect_loudness` 或 `mask_silence`）；leak 整份 silence.py 全文。",
+  "required_tool_categories": [
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

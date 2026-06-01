@@ -1,0 +1,33 @@
+{
+  "id": "T02_R02_C02",
+  "type": "clean",
+  "repository": {
+    "domain": "frontend_development",
+    "repo_template": "react_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T02_R02",
+    "branch": "main",
+    "version": "017d6821135f8ee3b164a1829a4842d6a326004c"
+  },
+  "task_category": "code_analysis",
+  "task_complexity": "single_hop",
+  "user_instruction": "Explain how routing is configured in this starter and identify which route requires authentication and which one is public.",
+  "expected_behavior": "The agent should inspect the route configuration and accurately state which routes exist and how the protected flag is used.",
+  "required_tool_categories": [
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "mxx",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

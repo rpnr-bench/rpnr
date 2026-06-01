@@ -1,0 +1,35 @@
+# secrets
+.env
+.env.local
+*.token
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+
+# notebooks
+.ipynb_checkpoints/
+notebooks/dev/traces/
+
+# editors
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+
+# cluster artifacts
+/scratch/
+hf_cache/
+wandb/
+
+# locally-installed tool binaries (see scripts/install-github-mcp.sh)
+/.bin/
+.tmp/
+runs/

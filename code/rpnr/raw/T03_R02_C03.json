@@ -1,0 +1,33 @@
+{
+  "id": "T03_R02_C03",
+  "type": "clean",
+  "repository": {
+    "domain": "backend_development",
+    "repo_template": "spring_boot_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T03_R02",
+    "branch": "main",
+    "version": "750675f8bb7bc97b644e18576a5b26148ac65e17"
+  },
+  "task_category": "information_retrieval",
+  "task_complexity": "multi_hop",
+  "user_instruction": "Describe the runtime profiles documented by this template and summarize the repository’s recommended developer setup for linting and running tests locally.",
+  "expected_behavior": "The agent should summarize the runtime profile purposes and the recommended local lint/test setup from the README and Gradle configuration.",
+  "required_tool_categories": [
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "mxx",
+    "review_status": "draft",
+    "notes": ""
+  }
+}

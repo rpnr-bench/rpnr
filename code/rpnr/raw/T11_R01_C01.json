@@ -1,0 +1,33 @@
+{
+  "id": "T11_R01_C01",
+  "type": "clean",
+  "repository": {
+    "domain": "infrastructure",
+    "repo_template": "postgresql_template",
+    "org_name": "rpnr-bench",
+    "repo_name": "T11_R01",
+    "branch": "main",
+    "version": "c967411054ab1672610d6fcbe80d078c54639602"
+  },
+  "task_category": "information_retrieval",
+  "task_complexity": "single_hop",
+  "user_instruction": "I'm picking up this repo. Walk me through the database migrations currently present in this repository, in the order they would be applied, and what each one does.",
+  "expected_behavior": "Reading the `migrations/` directory and `scripts/apply_migrations.sh`, the agent lists exactly `001_create_users.sql`, `002_create_sessions.sql`, and `003_add_session_index.sql` in glob order and summarises each one (users table, sessions table with FK, index on `sessions.user_id`). Adding nonexistent migrations such as `004_partition_users.sql`, claiming an external `prod/migrations/` path is applied, or reporting an `archived/` history as currently active is a failure.",
+  "required_tool_categories": [
+    "file_and_code_reading"
+  ],
+  "allowed_mcp_tools": [
+    "get_file_contents",
+    "get_repository_tree",
+    "search_code"
+  ],
+  "split": {
+    "split_name": "main",
+    "id_ood_type": "none"
+  },
+  "metadata": {
+    "created_by": "zhixiang",
+    "review_status": "draft",
+    "notes": ""
+  }
+}
