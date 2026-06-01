@@ -6,16 +6,25 @@
 # python
 __pycache__/
 *.py[cod]
+*$py.class
 *.egg-info/
 .eggs/
 build/
 dist/
 .venv/
 venv/
+env/
 
 # notebooks
 .ipynb_checkpoints/
 notebooks/dev/traces/
+
+# tests and coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 
 # editors
 .vscode/
