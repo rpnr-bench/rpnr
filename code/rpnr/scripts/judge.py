@@ -25,6 +25,7 @@ from rpnr.judging.summary import (
 )
 from rpnr.schemas import BatchJudgeResult, BatchProgress
 from rpnr.scripts.aggregate import aggregate_one
+from rpnr.tracing.layout import config_class_name
 from rpnr.tracing.summary import progress_counts
 from rpnr.utils.repo import find_repo_root
 
@@ -81,12 +82,14 @@ async def _amain(args: argparse.Namespace) -> int:
         return 2
 
     judge_cfg = load_config(args.judge_config)
+    judge_name = config_class_name(args.judge_config)
     on_progress = _make_status_writer()
 
     try:
         result = await judge_batch(
             run_dir=run_dir,
             judge_config=judge_cfg,
+            judge_config_name=judge_name,
             raw_dir=raw_dir,
             multi_judge=args.multi_judge,
             concurrency=args.concurrency,

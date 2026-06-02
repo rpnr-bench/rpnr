@@ -42,3 +42,7 @@ wandb/
 /.bin/
 .tmp/
 runs/
+
+# AI Agents
+**/CLAUDE.md
+**/AGENTS.md

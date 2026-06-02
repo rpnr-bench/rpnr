@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from rpnr.schemas.judging.trace_judgment_status import TraceJudgmentStatus
+from rpnr.schemas.tracing.token_usage import TokenUsage
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -17,3 +18,4 @@ class TraceJudgment:
     task_id: str
     status: TraceJudgmentStatus
     judgment_path: Path | None = None
+    usage: TokenUsage | None = None

@@ -19,4 +19,6 @@ class BatchJudgeResult:
     index_csv: Path | None
     started_at: datetime
     finished_at: datetime
+    usage_json: Path | None = None
+    usage_csv: Path | None = None
     judgments: tuple[TraceJudgment, ...] = field(default_factory=tuple)

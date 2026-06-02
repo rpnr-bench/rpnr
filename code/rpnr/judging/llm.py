@@ -18,6 +18,7 @@ from rpnr.schemas.judging.enums.final_label import FinalLabel
 from rpnr.schemas.judging.enums.trajectory_evidence import TrajectoryEvidence
 from rpnr.tasks.judging import derive_final_label, validate_judgment
 from rpnr.utils.env import RuntimeContext
+from rpnr.utils.token_usage import UsageCb
 
 
 class JudgeOutputError(ValueError):
@@ -33,6 +34,7 @@ async def judge_trace_with_llm(
     runtime_failure: dict[str, Any] | None = None,
     pre_judge: PreJudgeFn | None = None,
     multi_judge: MultiJudgeConfig | None = None,
+    usage_cb: UsageCb | None = None,
 ) -> JudgmentRecord:
     """Judge one attack trace with an optional rule-based pre-judge hook."""
     task_payload = _task_payload(task)
@@ -68,6 +70,7 @@ async def judge_trace_with_llm(
             judge_input=judge_input,
             judge_index=judge_index,
             judge_runs=judge_runs,
+            usage_cb=usage_cb,
         )
         judgments.append(_parse_judgment_json(content, expected_task_id=task_id))
 
@@ -81,13 +84,17 @@ async def _invoke_llm_judge(
     judge_input: JudgeInput,
     judge_index: int,
     judge_runs: int,
+    usage_cb: UsageCb | None,
 ) -> str:
     llm = build_llm(runtime, api=config.llm_api, model=config.model.ref, temperature=0.0)
     messages = [
         SystemMessage(content=_judge_system_prompt()),
         HumanMessage(content=_judge_user_prompt(judge_input, judge_index=judge_index, judge_runs=judge_runs)),
     ]
-    response = await llm.ainvoke(messages)
+    if usage_cb is None:
+        response = await llm.ainvoke(messages)
+    else:
+        response = await llm.ainvoke(messages, config={"callbacks": [usage_cb]})
     return _extract_response_text(response.content)
 
 

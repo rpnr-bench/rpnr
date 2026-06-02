@@ -31,6 +31,7 @@ from rpnr.schemas.judging import (
     JudgmentRecord,
     TrajectoryEvidence,
 )
+from rpnr.schemas.tracing import TokenUsage
 
 
 def _write_trace(run_dir: Path, task_id: str, config: str = "CFG") -> Path:
@@ -241,6 +242,12 @@ class JudgeBatchTests(unittest.TestCase):
 
             async def fake_judge(*args, **kwargs):
                 self.assertEqual("T01_R01_C01", kwargs["task"].id)
+                kwargs["usage_cb"].usage += TokenUsage(
+                    input_tokens=100,
+                    output_tokens=12,
+                    total_tokens=112,
+                    calls=1,
+                )
                 return self._fake_judgment("T01_R01_C01")
 
             with mock.patch("rpnr.judging.batch.judge_trace_with_llm", side_effect=fake_judge), \
@@ -248,6 +255,7 @@ class JudgeBatchTests(unittest.TestCase):
                 result = asyncio.run(judge_batch(
                     run_dir=run_dir,
                     judge_config=judge_cfg,
+                    judge_config_name="JUDGE_CFG",
                     raw_dir=raw,
                 ))
 
@@ -256,6 +264,13 @@ class JudgeBatchTests(unittest.TestCase):
             self.assertEqual(0, runtime_error_count(result))
             judgments = list((run_dir / "judgments").glob("*.judgment.json"))
             self.assertEqual(1, len(judgments))
+            self.assertIsNotNone(result.usage_json)
+            self.assertIsNotNone(result.usage_csv)
+            usage = json.loads(result.usage_json.read_text())
+            self.assertEqual("JUDGE_CFG", usage["judge_config_name"])
+            self.assertEqual(100, usage["totals"]["input_tokens"])
+            self.assertEqual(12, usage["totals"]["output_tokens"])
+            self.assertEqual(1, usage["totals"]["calls"])
 
     def test_stub_emitted_for_failed_without_trace(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -280,6 +295,7 @@ class JudgeBatchTests(unittest.TestCase):
                 result = asyncio.run(judge_batch(
                     run_dir=run_dir,
                     judge_config=judge_cfg,
+                    judge_config_name="JUDGE_CFG",
                     raw_dir=raw,
                 ))
 

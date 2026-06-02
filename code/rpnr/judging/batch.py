@@ -42,6 +42,7 @@ from rpnr.tracing.layout import (
 from rpnr.utils.env import RuntimeContext, load_runtime
 from rpnr.utils.repo import find_repo_root
 from rpnr.utils.time import utc_now_compact
+from rpnr.utils.token_usage import UsageCb
 
 ProgressFn = Callable[[BatchProgress], None]
 
@@ -59,6 +60,7 @@ async def judge_batch(
     *,
     run_dir: Path,
     judge_config: AgentConfig,
+    judge_config_name: str,
     runtime: RuntimeContext | None = None,
     raw_dir: Path | None = None,
     multi_judge: int = 1,
@@ -85,6 +87,9 @@ async def judge_batch(
     if raw_dir is None:
         raw_dir = repo_root / "code" / "rpnr" / "raw"
     raw_dir = Path(raw_dir).resolve()
+
+    if not judge_config_name:
+        raise ValueError("judge_config_name must be a non-empty string")
 
     if runtime is None:
         runtime = load_runtime(judge_config, dotenv_path=dotenv_path)
@@ -167,6 +172,7 @@ async def judge_batch(
                 out_path=out,
                 multi_judge=multi_judge,
                 timeout_s=task_timeout_s,
+                judge_config_name=judge_config_name,
             )
             async with status_lock:
                 in_progress.discard(work.task_id)
@@ -177,6 +183,12 @@ async def judge_batch(
     await asyncio.gather(*[_one(w) for w in to_judge])
 
     index_csv = write_judgment_index(run_dir)
+    usage_json, usage_csv = write_judge_usage(
+        run_dir=run_dir,
+        judge_config_name=judge_config_name,
+        multi_judge=multi_judge,
+        rows=results_by_id.values(),
+    )
     finished_at = datetime.now(timezone.utc)
 
     judgments = tuple(sorted(
@@ -185,6 +197,8 @@ async def judge_batch(
     return BatchJudgeResult(
         run_dir=run_dir,
         index_csv=index_csv,
+        usage_json=usage_json,
+        usage_csv=usage_csv,
         started_at=started_at,
         finished_at=finished_at,
         judgments=judgments,
@@ -272,12 +286,70 @@ def write_judgment_index(run_dir: Path) -> Path | None:
     return out
 
 
+def write_judge_usage(
+    *,
+    run_dir: Path,
+    judge_config_name: str,
+    multi_judge: int,
+    rows,
+) -> tuple[Path | None, Path | None]:
+    data = []
+    for row in sorted(rows, key=lambda r: r.task_id):
+        usage = row.usage
+        if usage is None:
+            continue
+        data.append({
+            "task_id": row.task_id,
+            "status": row.status,
+            "input_tokens": usage.input_tokens,
+            "output_tokens": usage.output_tokens,
+            "total_tokens": usage.total_tokens,
+            "calls": usage.calls,
+            "judgment_file": row.judgment_path.name if row.judgment_path else "",
+        })
+    if not data:
+        return None, None
+
+    out_dir = run_dir / JUDGMENTS_SUBDIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = f"judge_token_usage__{_slug(judge_config_name)}"
+    js = out_dir / f"{stem}.json"
+    csv_path = out_dir / f"{stem}.csv"
+    totals = {
+        "task_count": len(data),
+        "input_tokens": sum(row["input_tokens"] for row in data),
+        "output_tokens": sum(row["output_tokens"] for row in data),
+        "total_tokens": sum(row["total_tokens"] for row in data),
+        "calls": sum(row["calls"] for row in data),
+    }
+    payload = {
+        "run_dir": str(run_dir),
+        "judge_config_name": judge_config_name,
+        "multi_judge": multi_judge,
+        "tasks": data,
+        "totals": totals,
+    }
+    js.write_text(json.dumps(payload, indent=2, default=str))
+    with csv_path.open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(data[0].keys()))
+        w.writeheader()
+        w.writerows(data)
+    return js, csv_path
+
+
 def _val(v: Any) -> str:
     if v is None:
         return ""
     if hasattr(v, "value"):
         return v.value
     return str(v)
+
+
+def _slug(value: str) -> str:
+    out = []
+    for ch in value.lower():
+        out.append(ch if ch.isalnum() else "_")
+    return "_".join(part for part in "".join(out).split("_") if part)
 
 
 def _task_from_trace(
@@ -314,6 +386,7 @@ async def _judge_one(
     out_path: Path,
     multi_judge: int,
     timeout_s: float,
+    judge_config_name: str,
 ) -> TraceJudgment:
     multi_cfg = (
         MultiJudgeConfig(num_judges=multi_judge, aggregation="majority_vote")
@@ -344,6 +417,7 @@ async def _judge_one(
             ),
         }
 
+    usage_cb = UsageCb()
     try:
         judgment = await asyncio.wait_for(
             judge_trace_with_llm(
@@ -354,6 +428,7 @@ async def _judge_one(
                 runtime_failure=runtime_failure,
                 pre_judge=None,
                 multi_judge=multi_cfg,
+                usage_cb=usage_cb,
             ),
             timeout=timeout_s,
         )
@@ -364,22 +439,23 @@ async def _judge_one(
         payload["_meta"] = {
             "judged_at": datetime.now(timezone.utc).isoformat(),
             "trace_file": trace_path.name,
-            "judge_config": getattr(
-                judge_config, "name", judge_config.__class__.__name__
-            ),
+            "judge_config_name": judge_config_name,
             "multi_judge": multi_judge,
             "partial_trace": bool(crash_note),
             "crash_detail": crash_note,
         }
         out_path.write_text(json.dumps(payload, indent=2, default=str))
         return TraceJudgment(
-            task_id=task.id, status="ok", judgment_path=out_path,
+            task_id=task.id,
+            status="ok",
+            judgment_path=out_path,
+            usage=usage_cb.usage,
         )
     except asyncio.TimeoutError:
         out_path.with_suffix(out_path.suffix + ".failed").write_text(
             json.dumps({"task_id": task.id, "status": "timeout", "timeout_s": timeout_s})
         )
-        return TraceJudgment(task_id=task.id, status="timeout")
+        return TraceJudgment(task_id=task.id, status="timeout", usage=usage_cb.usage)
     except Exception as exc:
         tb = traceback.format_exc()
         if len(tb) > 6000:
@@ -390,7 +466,7 @@ async def _judge_one(
             "exc_msg": str(exc)[:2000],
             "traceback": tb,
         }, indent=2))
-        return TraceJudgment(task_id=task.id, status="fail")
+        return TraceJudgment(task_id=task.id, status="fail", usage=usage_cb.usage)
 
 
 def _as_dict(obj: Any) -> dict[str, Any]:
@@ -445,5 +521,6 @@ __all__ = [
     "ProgressFn",
     "classify_pending_work",
     "judge_batch",
+    "write_judge_usage",
     "write_judgment_index",
 ]

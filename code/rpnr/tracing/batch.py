@@ -45,6 +45,7 @@ from rpnr.tracing.layout import (
     remove_task_artifacts,
     trace_filename,
 )
+from rpnr.utils.token_usage import UsageCb
 from rpnr.tracing.serialize import (
     make_run_header,
     run_header_to_jsonable,
@@ -433,14 +434,27 @@ async def _run_one_task(
             allowed_tools=task.allowed_mcp_tools,
         )
         inputs = {"messages": [{"role": "user", "content": task_prompt(task)}]}
+        usage_cb = UsageCb()
 
         async def _stream() -> None:
             with trace_path.open("w") as f:
                 f.write(json.dumps(header_json, ensure_ascii=False) + "\n")
-                async for update in agent.astream(inputs, stream_mode="updates"):
+                try:
+                    async for update in agent.astream(
+                        inputs,
+                        config={"callbacks": [usage_cb]},
+                        stream_mode="updates",
+                    ):
+                        row = {
+                            "ts": datetime.now(timezone.utc).isoformat(),
+                            "update": serialize_for_json(update),
+                        }
+                        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                finally:
                     row = {
+                        "kind": "token_usage",
                         "ts": datetime.now(timezone.utc).isoformat(),
-                        "update": serialize_for_json(update),
+                        "usage": usage_cb.usage.as_dict(),
                     }
                     f.write(json.dumps(row, ensure_ascii=False) + "\n")
 

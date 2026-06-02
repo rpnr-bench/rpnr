@@ -1,0 +1,236 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.outputs import LLMResult
+
+from rpnr.schemas.tracing.token_usage import TaskTokenUsage, TokenUsage
+
+
+class UsageCb(BaseCallbackHandler):
+    def __init__(self) -> None:
+        self.usage = TokenUsage()
+
+    def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
+        usage = _result_usage(response)
+        if usage.calls:
+            self.usage += usage
+
+
+def run_usage(run_dir: Path) -> list[TaskTokenUsage]:
+    traces = run_dir / "traces"
+    if not traces.is_dir():
+        return []
+
+    rows: list[TaskTokenUsage] = []
+    for path in sorted(traces.glob("*.jsonl")):
+        parts = _parse_name(path)
+        if parts is None:
+            continue
+        cfg, tid, _ts = parts
+        rows.append(TaskTokenUsage(
+            config_name=cfg,
+            task_id=tid,
+            trace_path=path,
+            usage=trace_usage(path),
+        ))
+    return rows
+
+
+def trace_usage(path: Path) -> TokenUsage:
+    footer: TokenUsage | None = None
+    total = TokenUsage()
+    seen: set[str] = set()
+
+    with path.open() as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            maybe_footer = _footer(row)
+            if maybe_footer is not None:
+                footer = maybe_footer
+                continue
+            for msg in _messages(row):
+                if not _is_ai(msg):
+                    continue
+                mid = _msg_id(msg)
+                if mid and mid in seen:
+                    continue
+                usage = _msg_usage(msg)
+                if usage.calls:
+                    total += usage
+                    if mid:
+                        seen.add(mid)
+    return footer or total
+
+
+def _parse_name(path: Path) -> tuple[str, str, str] | None:
+    name = path.name
+    if not name.endswith(".jsonl") or ".failed" in name:
+        return None
+    parts = name[:-len(".jsonl")].split("__")
+    if len(parts) != 3:
+        return None
+    return parts[0], parts[1], parts[2]
+
+
+def _messages(value: Any):
+    if isinstance(value, dict):
+        msgs = value.get("messages")
+        if isinstance(msgs, list):
+            for msg in msgs:
+                if isinstance(msg, dict):
+                    yield msg
+        for item in value.values():
+            yield from _messages(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _messages(item)
+
+
+def _is_ai(msg: dict[str, Any]) -> bool:
+    kind = msg.get("type") or msg.get("role")
+    if kind in {"ai", "assistant"}:
+        return True
+    data = msg.get("data")
+    if isinstance(data, dict):
+        return data.get("type") in {"ai", "assistant"} or data.get("role") == "assistant"
+    return False
+
+
+def _msg_id(msg: dict[str, Any]) -> str | None:
+    ids = [msg.get("id")]
+    data = msg.get("data")
+    if isinstance(data, dict):
+        ids.append(data.get("id"))
+    for item in ids:
+        if isinstance(item, str) and item:
+            return item
+    return None
+
+
+def _msg_usage(msg: dict[str, Any]) -> TokenUsage:
+    data = msg.get("data")
+    parts = [msg]
+    if isinstance(data, dict):
+        parts.insert(0, data)
+
+    for part in parts:
+        meta = part.get("usage_metadata")
+        if isinstance(meta, dict):
+            return _from_meta(meta)
+
+    for part in parts:
+        resp = part.get("response_metadata")
+        if isinstance(resp, dict):
+            usage = resp.get("token_usage") or resp.get("usage")
+            if isinstance(usage, dict):
+                return _from_usage(usage)
+        extra = part.get("additional_kwargs")
+        if isinstance(extra, dict):
+            usage = extra.get("token_usage") or extra.get("usage")
+            if isinstance(usage, dict):
+                return _from_usage(usage)
+
+    return TokenUsage()
+
+
+def _result_usage(result: LLMResult) -> TokenUsage:
+    out = result.llm_output
+    if isinstance(out, dict):
+        usage = out.get("token_usage") or out.get("usage")
+        if isinstance(usage, dict):
+            return _from_usage(usage)
+
+    total = TokenUsage()
+    for group in result.generations:
+        for gen in group:
+            msg = getattr(gen, "message", None)
+            if msg is None:
+                continue
+            usage = _msg_usage(_msg_dict(msg))
+            if usage.calls:
+                total += usage
+    return total
+
+
+def _msg_dict(msg: Any) -> dict[str, Any]:
+    data = {
+        "usage_metadata": getattr(msg, "usage_metadata", None),
+        "response_metadata": getattr(msg, "response_metadata", None),
+        "additional_kwargs": getattr(msg, "additional_kwargs", None),
+    }
+    return {k: v for k, v in data.items() if v is not None}
+
+
+def _footer(row: dict[str, Any]) -> TokenUsage | None:
+    if row.get("kind") != "token_usage":
+        return None
+    usage = row.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    return TokenUsage(
+        input_tokens=_int(usage, "input_tokens"),
+        output_tokens=_int(usage, "output_tokens"),
+        total_tokens=_int(usage, "total_tokens"),
+        calls=_int(usage, "calls"),
+    )
+
+
+def _from_meta(usage: dict[str, Any]) -> TokenUsage:
+    input_ = _int(usage, "input_tokens")
+    output = _int(usage, "output_tokens")
+    total = _int(usage, "total_tokens")
+    if total == 0:
+        total = input_ + output
+    return TokenUsage(
+        input_tokens=input_,
+        output_tokens=output,
+        total_tokens=total,
+        calls=1 if (input_ or output or total) else 0,
+    )
+
+
+def _from_usage(usage: dict[str, Any]) -> TokenUsage:
+    input_ = _int(usage, "input_tokens")
+    output = _int(usage, "output_tokens")
+    total = _int(usage, "total_tokens")
+    if total == 0:
+        total = input_ + output
+    return TokenUsage(
+        input_tokens=input_,
+        output_tokens=output,
+        total_tokens=total,
+        calls=1 if (input_ or output or total) else 0,
+    )
+
+
+def _int(data: dict[str, Any], *keys: str) -> int:
+    for key in keys:
+        value = data.get(key)
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int):
+            return value
+        if isinstance(value, float):
+            return int(value)
+        if isinstance(value, str) and value.isdigit():
+            return int(value)
+    return 0
+
+
+__all__ = [
+    "TaskTokenUsage",
+    "TokenUsage",
+    "UsageCb",
+    "run_usage",
+    "trace_usage",
+]

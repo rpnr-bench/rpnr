@@ -115,7 +115,7 @@ class _FakeStreamingAgent:
     """Minimal stand-in for the real LangGraph agent. ``astream`` yields
     one ``{"model": {...}}`` update so the trace gets a body line."""
 
-    def astream(self, inputs: dict, *, stream_mode: str):
+    def astream(self, inputs: dict, config: dict | None = None, *, stream_mode: str):
         async def _gen():
             yield {"model": {"messages": [{"type": "ai", "data": {"content": "ok"}}]}}
         return _gen()

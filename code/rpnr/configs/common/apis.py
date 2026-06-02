@@ -20,4 +20,10 @@ OPENCODE = LLMAPIConfig(
     api_key_env_var="OPENCODE_API_KEY",
 )
 
-__all__ = ["OFFICIAL_DEEPSEEK", "OPENCODE", "VLLM_LOCAL"]
+OPENCODE_FREE = LLMAPIConfig(
+    name="opencode-free",
+    base_url="https://opencode.ai/zen/v1",
+    api_key_env_var="OPENCODE_API_KEY",
+)
+
+__all__ = ["OFFICIAL_DEEPSEEK", "OPENCODE", "OPENCODE_FREE", "VLLM_LOCAL"]
