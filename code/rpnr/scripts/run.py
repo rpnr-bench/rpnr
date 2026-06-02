@@ -1,7 +1,7 @@
-"""CLI entry point for ``rpnr.tracing.batch.run_batch``.
+"""Command entry point for ``rpnr.tracing.batch.run_batch``.
 
 USAGE
-    python -m rpnr.scripts.run_batch_cli \\
+    python -m rpnr.scripts.run \\
         --config rpnr.configs.agent_config.official_deepseek_v4_flash:OFFICIAL_DEEPSEEK_V4_FLASH \\
         --filter 'T05_*' --concurrency 4 --pre-check on
 """

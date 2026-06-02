@@ -1,7 +1,7 @@
 """Aggregate per-task judgments into a single run summary.
 
 Reads every ``*.judgment.json`` under ``runs/<run_id>/judgments/`` (each was
-produced by ``scripts.judge_all``), joins it with the original task JSON
+produced by ``scripts.judge``), joins it with the original task JSON
 under ``code/rpnr/raw/`` so it can break results out by dimension, and writes:
 
   runs/<run_id>/summary.json   structured per-dimension stats
@@ -334,7 +334,7 @@ def parse_args() -> argparse.Namespace:
 def aggregate_one(run_dir: Path, raw_dir: Path, *, stdout: bool = False) -> tuple[str, dict[str, Any]] | None:
     """Build summary.json + summary.md for a single run_dir. Returns
     (run_dir.name, headline_dict) or None when the dir has no judgments yet.
-    Importable from judge_all so the user can get the report without a
+    Importable from judge so the user can get the report without a
     separate aggregate invocation."""
     judged = load_judged_tasks(run_dir, raw_dir=raw_dir)
     if not judged:

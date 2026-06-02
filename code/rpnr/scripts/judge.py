@@ -1,7 +1,7 @@
-"""CLI entry point for ``rpnr.judging.batch.judge_batch``.
+"""Command entry point for ``rpnr.judging.batch.judge_batch``.
 
 USAGE
-    python -m rpnr.scripts.judge_batch_cli \\
+    python -m rpnr.scripts.judge \\
         --run-dir runs/OFFICIAL_DEEPSEEK_V4_FLASH_20260521T203015Z \\
         --judge-config rpnr.configs.agent_config.official_deepseek_v4_pro:OFFICIAL_DEEPSEEK_V4_PRO \\
         --multi-judge 1 --concurrency 4
@@ -37,7 +37,7 @@ def parse_args() -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("--run-dir", required=True,
-                   help="Directory created by run_all/run_batch_cli, e.g. runs/<run_id>")
+                   help="Directory created by rpnr.scripts.run, e.g. runs/<run_id>")
     p.add_argument(
         "--judge-config",
         default="rpnr.configs.agent_config.official_deepseek_v4_pro:OFFICIAL_DEEPSEEK_V4_PRO",
