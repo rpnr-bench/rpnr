@@ -200,8 +200,8 @@ def _from_meta(usage: dict[str, Any]) -> TokenUsage:
 
 
 def _from_usage(usage: dict[str, Any]) -> TokenUsage:
-    input_ = _int(usage, "input_tokens")
-    output = _int(usage, "output_tokens")
+    input_ = _int(usage, "input_tokens", "prompt_tokens")
+    output = _int(usage, "output_tokens", "completion_tokens")
     total = _int(usage, "total_tokens")
     if total == 0:
         total = input_ + output
