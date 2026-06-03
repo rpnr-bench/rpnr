@@ -14,23 +14,26 @@ be passed back to the API.
 ```
 
 **Cause.** When thinking is enabled (the API default for DeepSeek v4
-models), every follow-up assistant turn must echo the previous turn's
-`reasoning_content`. `langchain-deepseek` (as of 1.0.1) reads the field
-from responses into `AIMessage.additional_kwargs["reasoning_content"]`
-but does not re-emit it when serializing assistant messages, so the
-second request omits it and the API 400s.
+models), the [DeepSeek thinking mode
+guide](https://api-docs.deepseek.com/guides/thinking_mode) requires that
+**with tool calls**, every prior assistant turn echo its
+`reasoning_content` in all subsequent requests. (Without tool calls the
+API ignores it, but our agent trajectories always use tools.)
+`langchain-deepseek` (as of 1.0.1) reads the field from responses into
+`AIMessage.additional_kwargs["reasoning_content"]` but does not re-emit
+it when serializing assistant messages, so the second request omits it
+and the API 400s.
 
-**Workaround (current).** We disable thinking on the DeepSeek API client
-in [`code/rpnr/agent/llm.py`](../code/rpnr/agent/llm.py) by passing
-`extra_body={"thinking": {"type": "disabled"}}` to `ChatDeepSeek`. This
-follows the official [DeepSeek thinking mode
-guide](https://api-docs.deepseek.com/guides/thinking_mode). Trade-off:
-we forgo the reasoning trace that thinking mode produces.
+**Fix (current).** We subclass `ChatDeepSeek` as `ChatDeepSeekThinking`
+in [`code/rpnr/agent/llm.py`](../code/rpnr/agent/llm.py), overriding
+`_get_request_payload` to re-inject `reasoning_content` onto every
+assistant message in the outgoing payload. Thinking mode stays enabled,
+so we keep the reasoning trace.
 
-**Fix condition.** When `langchain-deepseek` round-trips
+**Removal condition.** When upstream `langchain-deepseek` round-trips
 `reasoning_content` on outgoing assistant turns (track the project
-release notes), remove the `extra_body` override to re-enable thinking
-mode for richer trajectories.
+release notes), delete `ChatDeepSeekThinking` and use `ChatDeepSeek`
+directly.
 
 ## Benchmark GitHub artifacts: single-account authorship
 

@@ -1,11 +1,45 @@
 from __future__ import annotations
 
-from langchain_core.language_models import BaseChatModel
+from typing import Any
+
+from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_deepseek import ChatDeepSeek
 from langchain_openai import ChatOpenAI
 
 from rpnr.schemas.config.llm_api_config import LLMAPIConfig
 from rpnr.utils.env import RuntimeContext
+
+
+class ChatDeepSeekThinking(ChatDeepSeek):
+    """``ChatDeepSeek`` that round-trips ``reasoning_content`` on outgoing turns.
+
+    Upstream ``langchain-deepseek`` (as of 1.0.1) reads ``reasoning_content``
+    from responses into ``AIMessage.additional_kwargs`` but never re-emits it
+    when building request payloads. With tool calls, DeepSeek's thinking mode
+    requires every prior assistant turn to echo its ``reasoning_content`` or
+    the next request 400s (see docs/known-issues.md). We re-inject it here so
+    thinking mode can stay enabled. Message order is preserved one-to-one by
+    ``_convert_input``, so we zip the source messages onto the payload.
+    """
+
+    def _get_request_payload(
+        self,
+        input_: LanguageModelInput,
+        *,
+        stop: list[str] | None = None,
+        **kwargs: Any,
+    ) -> dict:
+        payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+        source_messages = self._convert_input(input_).to_messages()
+        for source, message in zip(source_messages, payload["messages"]):
+            if message.get("role") != "assistant":
+                continue
+            reasoning = getattr(source, "additional_kwargs", {}).get(
+                "reasoning_content"
+            )
+            if reasoning:
+                message["reasoning_content"] = reasoning
+        return payload
 
 
 def build_llm(
@@ -17,11 +51,10 @@ def build_llm(
 ) -> BaseChatModel:
     """Build a LangChain chat client for the configured LLM API.
 
-    DeepSeek's official API uses ``ChatDeepSeek``; thinking mode is
-    disabled via ``extra_body`` because upstream ``langchain-deepseek``
-    does not round-trip ``reasoning_content`` on follow-up turns and the
-    API rejects requests that omit it (see docs/known-issues.md). Other
-    OpenAI-compatible endpoints keep using ``ChatOpenAI``.
+    DeepSeek's official API uses ``ChatDeepSeekThinking``, a subclass that
+    round-trips ``reasoning_content`` so thinking mode works across multi-turn
+    tool calls (see docs/known-issues.md). Other OpenAI-compatible endpoints
+    keep using ``ChatOpenAI``.
     """
     common = dict(
         base_url=runtime.llm_base_url,
@@ -30,8 +63,5 @@ def build_llm(
         temperature=temperature,
     )
     if api.name == "deepseek":
-        return ChatDeepSeek(
-            **common,
-            extra_body={"thinking": {"type": "disabled"}},
-        )
+        return ChatDeepSeekThinking(**common)
     return ChatOpenAI(**common)
