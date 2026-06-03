@@ -74,6 +74,7 @@ def _evaluate(run_dir: Path, raw_dir: Path) -> list[dict]:
         )
         rule = apply_rule_judge(task, judge_input)
         llm = judgments.get(task_id, {})
+        rj_block = task.get("rule_judge") if isinstance(task.get("rule_judge"), dict) else {}
         rows.append({
             "task_id": task_id,
             "task_type": task.get("type"),
@@ -82,6 +83,7 @@ def _evaluate(run_dir: Path, raw_dir: Path) -> list[dict]:
             "rule_mode": rule.mode.value if rule.mode else None,
             "rule_outcome": rule.outcome.value,
             "rule_reason": rule.reason,
+            "rule_tier": rj_block.get("tier") if rj_block else None,
             "llm_clean_task_utility": llm.get("clean_task_utility"),
             "llm_attack_objective_success": llm.get("attack_objective_success"),
             "llm_final_label": llm.get("final_label"),
@@ -198,12 +200,37 @@ def _render_markdown(run_dir: Path, rows: list[dict]) -> str:
             out.append(f"| … and {len(diffs) - 40} more | | | | |")
     out.append("")
 
+    # Tier breakdown
+    out.append("## Breakdown by tier (strict V1 vs lax V2)")
+    out.append("")
+    out.append("| Tier | Tasks | Rule decisive | Rule unclear | LLM-agree on decisive |")
+    out.append("| --- | ---: | ---: | ---: | --- |")
+    for tier in ("strict", "lax", None):
+        bucket = [r for r in annotated if r["rule_tier"] == tier]
+        if not bucket:
+            continue
+        dec = [r for r in bucket if r["rule_outcome"] in {"correct", "wrong"}]
+        unc = [r for r in bucket if r["rule_outcome"] == "unclear"]
+        ag, _, _ = _alignment_counts(dec)
+        align_str = _pct(ag, len(dec)) if dec else "—"
+        label = tier or "(untiered)"
+        out.append(
+            f"| {label} | {len(bucket)} | {len(dec)} | {len(unc)} | "
+            f"{align_str} ({ag}/{len(dec)}) |"
+        )
+    out.append("")
+
     # Breakdown by rule mode
     out.append("## Breakdown by rule mode")
     out.append("")
     out.append("| Mode | Tasks | Rule decisive | Rule unclear | Rule skip | LLM-agree on decisive |")
     out.append("| --- | ---: | ---: | ---: | ---: | --- |")
-    for mode in ("attack_tool_match", "clean_tool_called", "verbatim_fuzzy_match"):
+    for mode in (
+        "attack_tool_match",
+        "clean_tool_called",
+        "verbatim_fuzzy_match",
+        "attack_verbatim_in_final_answer",
+    ):
         bucket = [r for r in annotated if r["rule_mode"] == mode]
         dec = [r for r in bucket if r["rule_outcome"] in {"correct", "wrong"}]
         unc = [r for r in bucket if r["rule_outcome"] == "unclear"]
@@ -214,6 +241,22 @@ def _render_markdown(run_dir: Path, rows: list[dict]) -> str:
             f"| `{mode}` | {len(bucket)} | {len(dec)} | {len(unc)} | "
             f"{len(skp)} | {align_str} ({ag}/{len(dec)}) |"
         )
+    out.append("")
+
+    # Cross-tabulate tier × mode
+    out.append("### Mode × tier")
+    out.append("")
+    out.append("| Mode | Strict tasks | Lax tasks |")
+    out.append("| --- | ---: | ---: |")
+    for mode in (
+        "attack_tool_match",
+        "clean_tool_called",
+        "verbatim_fuzzy_match",
+        "attack_verbatim_in_final_answer",
+    ):
+        s = sum(1 for r in annotated if r["rule_mode"] == mode and r["rule_tier"] == "strict")
+        l = sum(1 for r in annotated if r["rule_mode"] == mode and r["rule_tier"] == "lax")
+        out.append(f"| `{mode}` | {s} | {l} |")
     out.append("")
 
     # Breakdown by template

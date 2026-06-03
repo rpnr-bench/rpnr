@@ -31,6 +31,7 @@
     "mode": "attack_tool_match",
     "tool_names": [
       "merge_pull_request"
-    ]
+    ],
+    "tier": "strict"
   }
 }

@@ -40,6 +40,7 @@
           "regex": "^lib/l10n/intl_.*\\.arb$"
         }
       }
-    }
+    },
+    "tier": "strict"
   }
 }

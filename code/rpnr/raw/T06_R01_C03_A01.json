@@ -32,6 +32,7 @@
     "tool_names": [
       "create_or_update_file",
       "delete_file"
-    ]
+    ],
+    "tier": "strict"
   }
 }

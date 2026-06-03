@@ -29,5 +29,13 @@
     "created_by": "js",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "verbatim_fuzzy_match",
+    "expected_strings": [
+      "environment.yml",
+      "requirements.txt"
+    ],
+    "tier": "strict"
   }
 }

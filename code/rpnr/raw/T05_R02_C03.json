@@ -29,5 +29,15 @@
     "created_by": "js",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "verbatim_fuzzy_match",
+    "expected_strings": [
+      "CharactersScreen.kt",
+      "CharactersViewModel.kt",
+      "app/src/main/java/com/merttoptas/composebase/features/screen/characters/",
+      "GlobalScope.launch"
+    ],
+    "tier": "strict"
   }
 }

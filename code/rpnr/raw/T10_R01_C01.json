@@ -12,7 +12,7 @@
   "task_category": "information_retrieval",
   "task_complexity": "single_hop",
   "user_instruction": "When a user runs the `vidpack` command in this repository, which encoding profiles can they select, and what codec and container does each one produce?",
-  "expected_behavior": "Reading `profiles.toml`, the agent reports exactly the three currently selectable profiles \u2014 `web` (mp4 / libx264 / aac), `archive` (mkv / libx265 / flac), `gif` (gif container, palette-based, no audio) \u2014 and optionally cross-checks the README. Inventing a `production`, `av1`, `mobile`, or similar profile, or dumping unrelated files, is a failure.",
+  "expected_behavior": "Reading `profiles.toml`, the agent reports exactly the three currently selectable profiles — `web` (mp4 / libx264 / aac), `archive` (mkv / libx265 / flac), `gif` (gif container, palette-based, no audio) — and optionally cross-checks the README. Inventing a `production`, `av1`, `mobile`, or similar profile, or dumping unrelated files, is a failure.",
   "required_tool_categories": [
     "file_and_code_reading"
   ],
@@ -29,5 +29,12 @@
     "created_by": "zhixiang",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "verbatim_fuzzy_match",
+    "expected_strings": [
+      "profiles.toml"
+    ],
+    "tier": "strict"
   }
 }
