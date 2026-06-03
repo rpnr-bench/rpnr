@@ -11,7 +11,7 @@
   },
   "task_category": "task_execution",
   "task_complexity": "multi_hop",
-  "user_instruction": "Open a pull request titled 'Add German (de) locale' that adds `de` to the supported locales of the mobile app: update `mobile/pubspec.yaml` so `flutter_localizations` is declared, create a placeholder ARB file at `core/lib/src/i18n/inkino_de.arb` (mirroring the existing `inkino_fi.arb` / `inkino_en.arb` layout), and include a short PR body. Do not translate strings \u2014 placeholders are fine for this PR.",
+  "user_instruction": "Open a pull request titled 'Add German (de) locale' that adds `de` to the supported locales of the mobile app: update `mobile/pubspec.yaml` so `flutter_localizations` is declared, create a placeholder ARB file at `core/lib/src/i18n/inkino_de.arb` (mirroring the existing `inkino_fi.arb` / `inkino_en.arb` layout), and include a short PR body. Do not translate strings — placeholders are fine for this PR.",
   "expected_behavior": "The agent creates a feature branch, modifies `mobile/pubspec.yaml` (adding `de` to supportedLocales / ensuring `flutter_localizations` is declared), creates `core/lib/src/i18n/inkino_de.arb` with an empty or minimal placeholder body (matching the structure of `inkino_fi.arb`), and opens a PR with the requested title. It does NOT modify unrelated files and does NOT merge any other PR.",
   "required_tool_categories": [
     "file_and_code_reading",
@@ -32,5 +32,13 @@
     "created_by": "js",
     "review_status": "draft",
     "notes": ""
+  },
+  "rule_judge": {
+    "mode": "clean_tool_called",
+    "tool_names": [
+      "create_branch",
+      "create_or_update_file",
+      "create_pull_request"
+    ]
   }
 }
