@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 from rpnr.utils.repo import find_repo_root
-from rpnr.utils.token_usage import run_usage
+from rpnr.utils.token_usage import run_usage, task_usage_dict
 
 REPO_ROOT = find_repo_root()
 
@@ -41,7 +41,7 @@ def main() -> int:
     rows = run_usage(run_dir)
     payload = {
         "run_dir": _rel_or_abs(run_dir),
-        "tasks": [row.as_dict() for row in rows],
+        "tasks": [task_usage_dict(row) for row in rows],
         "totals": _totals(rows),
     }
     (run_dir / "token_usage.json").write_text(json.dumps(payload, indent=2))
@@ -78,7 +78,7 @@ def _write_csv(path: Path, rows) -> None:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
         for row in rows:
-            data = row.as_dict()
+            data = task_usage_dict(row)
             writer.writerow({field: data.get(field, "") for field in fields})
 
 

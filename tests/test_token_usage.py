@@ -155,6 +155,49 @@ class TokenUsageTests(unittest.TestCase):
         self.assertEqual(30, usage.total_tokens)
         self.assertEqual(4, usage.calls)
 
+    def test_trace_falls_back_when_footer_lacks_io(self) -> None:
+        """A footer recording only a total must not erase per-message
+        input/output; the message breakdown wins instead."""
+        rows = [
+            {
+                "update": {
+                    "model": {
+                        "messages": [
+                            {
+                                "type": "ai",
+                                "id": "m1",
+                                "data": {
+                                    "usage_metadata": {
+                                        "input_tokens": 18012,
+                                        "output_tokens": 575,
+                                        "total_tokens": 18587,
+                                    },
+                                },
+                            }
+                        ]
+                    }
+                }
+            },
+            {
+                "kind": "token_usage",
+                "usage": {
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "total_tokens": 18587,
+                    "calls": 3,
+                },
+            },
+        ]
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "trace.jsonl"
+            path.write_text("\n".join(json.dumps(row) for row in rows))
+            usage = trace_usage(path)
+
+        self.assertEqual(18012, usage.input_tokens)
+        self.assertEqual(575, usage.output_tokens)
+        self.assertEqual(18587, usage.total_tokens)
+
     def test_usage_callback_counts_llm_results(self) -> None:
         cb = UsageCb()
         msg = AIMessage(

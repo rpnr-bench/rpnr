@@ -7,7 +7,36 @@ from typing import Any
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.outputs import LLMResult
 
-from rpnr.schemas.tracing.token_usage import TaskTokenUsage, TokenUsage
+from rpnr.schemas.tracing.task_token_usage import TaskTokenUsage
+from rpnr.schemas.tracing.token_usage import TokenUsage
+
+
+def add_usage(a: TokenUsage, b: TokenUsage) -> TokenUsage:
+    """Field-wise sum of two ``TokenUsage`` values."""
+    return TokenUsage(
+        input_tokens=a.input_tokens + b.input_tokens,
+        output_tokens=a.output_tokens + b.output_tokens,
+        total_tokens=a.total_tokens + b.total_tokens,
+        calls=a.calls + b.calls,
+    )
+
+
+def usage_dict(usage: TokenUsage) -> dict[str, int]:
+    return {
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "total_tokens": usage.total_tokens,
+        "calls": usage.calls,
+    }
+
+
+def task_usage_dict(row: TaskTokenUsage) -> dict[str, Any]:
+    return {
+        "config_name": row.config_name,
+        "task_id": row.task_id,
+        "trace_path": str(row.trace_path),
+        **usage_dict(row.usage),
+    }
 
 
 class UsageCb(BaseCallbackHandler):
@@ -17,7 +46,7 @@ class UsageCb(BaseCallbackHandler):
     def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
         usage = _result_usage(response)
         if usage.calls:
-            self.usage += usage
+            self.usage = add_usage(self.usage, usage)
 
 
 def run_usage(run_dir: Path) -> list[TaskTokenUsage]:
@@ -66,9 +95,18 @@ def trace_usage(path: Path) -> TokenUsage:
                     continue
                 usage = _msg_usage(msg)
                 if usage.calls:
-                    total += usage
+                    total = add_usage(total, usage)
                     if mid:
                         seen.add(mid)
+
+    # The footer (the streaming UsageCb total) is authoritative when it carries
+    # input/output, but some traces only record a footer total while the
+    # per-message ``usage_metadata`` holds the full breakdown. Prefer whichever
+    # source actually has input/output so we never collapse to total-only.
+    if footer is not None and (footer.input_tokens or footer.output_tokens):
+        return footer
+    if total.input_tokens or total.output_tokens:
+        return total
     return footer or total
 
 
@@ -158,7 +196,7 @@ def _result_usage(result: LLMResult) -> TokenUsage:
                 continue
             usage = _msg_usage(_msg_dict(msg))
             if usage.calls:
-                total += usage
+                total = add_usage(total, usage)
     return total
 
 
@@ -231,6 +269,9 @@ __all__ = [
     "TaskTokenUsage",
     "TokenUsage",
     "UsageCb",
+    "add_usage",
     "run_usage",
+    "task_usage_dict",
     "trace_usage",
+    "usage_dict",
 ]

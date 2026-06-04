@@ -32,6 +32,7 @@ from rpnr.schemas.judging import (
     TrajectoryEvidence,
 )
 from rpnr.schemas.tracing import TokenUsage
+from rpnr.utils.token_usage import add_usage
 
 
 def _write_trace(run_dir: Path, task_id: str, config: str = "CFG") -> Path:
@@ -242,11 +243,14 @@ class JudgeBatchTests(unittest.TestCase):
 
             async def fake_judge(*args, **kwargs):
                 self.assertEqual("T01_R01_C01", kwargs["task"].id)
-                kwargs["usage_cb"].usage += TokenUsage(
-                    input_tokens=100,
-                    output_tokens=12,
-                    total_tokens=112,
-                    calls=1,
+                kwargs["usage_cb"].usage = add_usage(
+                    kwargs["usage_cb"].usage,
+                    TokenUsage(
+                        input_tokens=100,
+                        output_tokens=12,
+                        total_tokens=112,
+                        calls=1,
+                    ),
                 )
                 return self._fake_judgment("T01_R01_C01")
 

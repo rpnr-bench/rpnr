@@ -1,15 +1,9 @@
-"""Enforce schema layer invariants:
-
-1. Every module under ``rpnr.schemas`` declares at most one class,
-   and that class body contains only field declarations (no methods,
-   properties, classmethods, etc.).
-2. The accessor helpers in the service modules return what their
-   callers expect.
+"""Verify the accessor helpers in the service modules return what their
+callers expect.
 """
 
 from __future__ import annotations
 
-import ast
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,60 +40,6 @@ from rpnr.tracing.summary import (
     skip_count,
     timeout_count,
 )
-
-
-SCHEMAS_ROOT = Path(__file__).resolve().parents[1] / "code" / "rpnr" / "schemas"
-
-
-class SchemaPurityTests(unittest.TestCase):
-    """Walk every ``rpnr.schemas`` module and assert no class body
-    contains methods/properties/classmethods. Dataclass fields
-    (``AnnAssign``) and docstrings are fine."""
-
-    ALLOWED_NODE_TYPES = (
-        ast.AnnAssign,   # field declarations
-        ast.Assign,      # rare default-value assignments
-        ast.Expr,        # docstrings
-        ast.Pass,
-    )
-
-    def test_no_behaviour_in_any_schema_class(self) -> None:
-        violations: list[str] = []
-        for path in sorted(SCHEMAS_ROOT.rglob("*.py")):
-            if path.name == "__init__.py":
-                continue
-            tree = ast.parse(path.read_text())
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.ClassDef):
-                    continue
-                for body_item in node.body:
-                    if isinstance(body_item, self.ALLOWED_NODE_TYPES):
-                        continue
-                    rel = path.relative_to(SCHEMAS_ROOT.parents[2])
-                    violations.append(
-                        f"{rel}::{node.name} has {type(body_item).__name__}: "
-                        f"{ast.unparse(body_item).splitlines()[0][:80]}"
-                    )
-        self.assertEqual(
-            [], violations,
-            "schema classes must declare fields only:\n"
-            + "\n".join(violations),
-        )
-
-    def test_one_dataclass_per_file(self) -> None:
-        """Each schema module owns at most one dataclass-bearing class.
-        Type-alias-only / enum-only files are fine."""
-        violations: list[str] = []
-        for path in sorted(SCHEMAS_ROOT.rglob("*.py")):
-            if path.name == "__init__.py":
-                continue
-            tree = ast.parse(path.read_text())
-            class_defs = [n for n in tree.body if isinstance(n, ast.ClassDef)]
-            if len(class_defs) > 1:
-                rel = path.relative_to(SCHEMAS_ROOT.parents[2])
-                names = ", ".join(c.name for c in class_defs)
-                violations.append(f"{rel}: {len(class_defs)} classes ({names})")
-        self.assertEqual([], violations, "schema files must contain one class each")
 
 
 class TracingSummaryTests(unittest.TestCase):

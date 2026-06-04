@@ -45,7 +45,7 @@ from rpnr.tracing.layout import (
     remove_task_artifacts,
     trace_filename,
 )
-from rpnr.utils.token_usage import UsageCb
+from rpnr.utils.token_usage import UsageCb, usage_dict
 from rpnr.tracing.serialize import (
     make_run_header,
     run_header_to_jsonable,
@@ -454,7 +454,7 @@ async def _run_one_task(
                     row = {
                         "kind": "token_usage",
                         "ts": datetime.now(timezone.utc).isoformat(),
-                        "usage": usage_cb.usage.as_dict(),
+                        "usage": usage_dict(usage_cb.usage),
                     }
                     f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
