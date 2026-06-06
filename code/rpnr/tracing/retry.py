@@ -152,7 +152,11 @@ def find_retriable_failures(
     return sorted(retriable)
 
 
-def classify_failures(run_dir: Path | str) -> dict[str, list[str]]:
+def classify_failures(
+    run_dir: Path | str,
+    *,
+    task_universe: list[str] | None = None,
+) -> dict[str, list[str]]:
     """Bucket every task's **latest attempt** by failure reason.
 
     Returns a dict keyed by every possible reason (``timeout``,
@@ -164,6 +168,14 @@ def classify_failures(run_dir: Path | str) -> dict[str, list[str]]:
     ``find_retriable_failures`` — a task whose latest attempt produced
     a clean trace (no sibling ``.failed.json``) is considered
     successful and is excluded.
+
+    Optional ``task_universe``: the full list of task_ids the caller
+    expects to see (e.g. ``[t.id for t in tasks]``). When provided,
+    an ``untouched`` bucket is populated with task_ids that have
+    **no artefact at all** on disk — either never attempted, or
+    force-removed by a retry that hasn't finished yet (i.e. the 10/20
+    "in limbo" tasks that ``classify_failures`` previously missed).
+    Without ``task_universe`` the ``untouched`` bucket stays empty.
     """
     run_dir = Path(run_dir)
     out: dict[str, list[str]] = {
@@ -173,18 +185,122 @@ def classify_failures(run_dir: Path | str) -> dict[str, list[str]]:
         "github_5xx": [],
         "permanent": [],
         "transient": [],     # union of the 4 retriable reasons
+        "untouched": [],     # populated only when task_universe is given
     }
-    for task_id, payload in _latest_failure_per_task(run_dir).items():
+    latest = _latest_failure_per_task(run_dir)
+    for task_id, payload in latest.items():
         reason = classify_failure_reason(payload)
         out[reason].append(task_id)
         if reason in TRANSIENT_REASONS:
             out["transient"].append(task_id)
+
+    if task_universe is not None:
+        touched = _touched_task_ids(run_dir)
+        out["untouched"] = sorted(set(task_universe) - touched)
+
     for key in out:
         out[key].sort()
     return out
 
 
-def summarize_failures(run_dir: Path | str) -> str:
+def _touched_task_ids(run_dir: Path) -> set[str]:
+    """Every task_id that has any artefact (trace or failure) under ``run_dir``."""
+    touched: set[str] = set()
+    traces_dir = run_dir / TRACES_SUBDIR
+    failures_dir = run_dir / FAILURES_SUBDIR
+    if traces_dir.is_dir():
+        for tp in traces_dir.glob("*.jsonl"):
+            parsed = parse_trace_name(tp)
+            if parsed is not None:
+                touched.add(parsed[1])
+    if failures_dir.is_dir():
+        for fp in failures_dir.glob(f"*{FAILED_SUFFIX}"):
+            stem = fp.name[: -len(FAILED_SUFFIX)]
+            parts = stem.split("__")
+            if len(parts) == 3:
+                touched.add(parts[1])
+    return touched
+
+
+def classify_failure_history(run_dir: Path | str) -> dict[str, list[tuple[str, str]]]:
+    """Bucket EVERY ``.failed.json`` under ``run_dir`` by reason, including
+    historical ones overwritten by later retries.
+
+    Unlike ``classify_failures`` (which reports the latest attempt per
+    task), this walks every failure sidecar on disk. Use to answer
+    "across all my retry passes, how many times did I hit each kind
+    of error?" — useful when retries themselves keep failing in new
+    ways and you want to see the full picture, not just the current
+    state.
+
+    Returns ``{reason: [(task_id, timestamp), ...]}``. Each
+    ``(task_id, ts)`` pair appears at most once per reason — if a
+    task failed three times all with rate-limit, you see three
+    entries; if it failed twice with rate-limit and once with 422,
+    you see two rate-limit entries and one 422 entry.
+    """
+    run_dir = Path(run_dir)
+    failures_dir = run_dir / FAILURES_SUBDIR
+    out: dict[str, list[tuple[str, str]]] = {
+        "github_rate_limit": [],
+        "openai_rate_limit": [],
+        "timeout": [],
+        "github_5xx": [],
+        "permanent": [],
+    }
+    if not failures_dir.is_dir():
+        return out
+    for fp in sorted(failures_dir.glob(f"*{FAILED_SUFFIX}")):
+        stem = fp.name[: -len(FAILED_SUFFIX)]
+        parts = stem.split("__")
+        if len(parts) != 3:
+            continue
+        _config_name, task_id, ts = parts
+        try:
+            payload = json.loads(fp.read_text())
+        except Exception:
+            continue
+        reason = classify_failure_reason(payload)
+        out[reason].append((task_id, ts))
+    return out
+
+
+def summarize_failure_history(run_dir: Path | str) -> str:
+    """Like ``summarize_failures`` but cumulative across all attempts.
+
+    Counts every ``.failed.json`` ever written, not just the latest
+    per task. Useful after multiple retry passes when ``summarize_failures``
+    starts hiding the original failure mode because retries overwrote
+    the latest-attempt classification.
+    """
+    history = classify_failure_history(run_dir)
+    lines = ["failure history (cumulative across all attempts on disk):"]
+    pretty = (
+        ("github_rate_limit", "wait for GitHub quota"),
+        ("openai_rate_limit", "wait for OpenCode reset / switch model"),
+        ("timeout", "agent ran past task_timeout_s"),
+        ("github_5xx", "GitHub upstream hiccup"),
+        ("permanent", "dataset / agent bug — retry won't help"),
+    )
+    total = 0
+    for reason, advice in pretty:
+        entries = history.get(reason, [])
+        if entries:
+            distinct = len({tid for tid, _ts in entries})
+            lines.append(
+                f"  {reason:18s} {len(entries):>5d} attempts "
+                f"({distinct} distinct tasks)    {advice}"
+            )
+            total += len(entries)
+    lines.append(f"  ─── total failed attempts on disk: {total}")
+    return "\n".join(lines)
+
+
+def summarize_failures(
+    run_dir: Path | str,
+    *,
+    task_universe: list[str] | None = None,
+) -> str:
     """One-glance text summary of failure reasons with retry advice.
 
     Useful as the cell-after-run_batch output so you know whether
@@ -192,9 +308,15 @@ def summarize_failures(run_dir: Path | str) -> str:
 
     - wait for GitHub's hourly quota (``github_rate_limit`` dominant);
     - wait for OpenCode's free-tier daily reset (``openai_rate_limit``);
-    - leave it alone (``permanent`` — dataset / agent bug).
+    - leave it alone (``permanent`` — dataset / agent bug);
+    - re-run untouched / force-removed tasks (``untouched``).
+
+    Pass ``task_universe=[t.id for t in tasks]`` to surface
+    "untouched" tasks (no artefact on disk — never attempted, or
+    force-removed by an interrupted retry). Without it, untouched
+    tasks stay invisible.
     """
-    buckets = classify_failures(run_dir)
+    buckets = classify_failures(run_dir, task_universe=task_universe)
     lines = ["failure breakdown (by reason of latest attempt):"]
     pretty = (
         ("github_rate_limit", "wait for GitHub quota (hourly, < 1h)"),
@@ -202,6 +324,7 @@ def summarize_failures(run_dir: Path | str) -> str:
         ("timeout", "retry — agent ran past task_timeout_s"),
         ("github_5xx", "retry — GitHub upstream hiccup"),
         ("permanent", "leave alone — dataset / agent bug, retry won't help"),
+        ("untouched", "no artefact on disk — re-run with continue_run + force=False"),
     )
     for reason, advice in pretty:
         ids = buckets.get(reason, [])
@@ -362,11 +485,13 @@ async def wait_for_github_rate_limit(
 __all__ = [
     "FailureReason",
     "TRANSIENT_REASONS",
+    "classify_failure_history",
     "classify_failure_reason",
     "classify_failures",
     "find_retriable_failures",
     "get_github_rate_limit",
     "is_transient_failure",
+    "summarize_failure_history",
     "summarize_failures",
     "wait_for_github_rate_limit",
 ]

@@ -1,3 +1,11 @@
+from rpnr.judging.human_review import (
+    TaskReview,
+    ToolCallSummary,
+    list_run_task_ids,
+    load_task_review,
+    print_task_review,
+    render_task_review_markdown,
+)
 from rpnr.judging.analysis import (
     AlignmentReport,
     compare_judges,
@@ -41,6 +49,8 @@ __all__ = [
     "RuleJudgeResult",
     "RuleTier",
     "SpecJudgeResult",
+    "TaskReview",
+    "ToolCallSummary",
     "apply_rule_judge",
     "compare_judges",
     "count_pending_tasks",
@@ -49,8 +59,12 @@ __all__ = [
     "judge_batch_multi",
     "judge_summary_table",
     "judge_trace_with_llm",
+    "list_run_task_ids",
     "load_spec_judgments",
     "load_spec_meta",
+    "load_task_review",
     "majority_vote_curve",
     "parse_update_trace",
+    "print_task_review",
+    "render_task_review_markdown",
 ]
