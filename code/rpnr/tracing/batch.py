@@ -173,8 +173,13 @@ async def run_batch(
     targets = (
         {t.id for t in tasks} if force_all else (force_ids & {t.id for t in tasks})
     )
-    for tid in sorted(targets):
-        remove_task_artifacts(run_dir, config_name, tid)
+    # NOTE: artefact removal for force targets is deferred into ``_one()``
+    # below — see the comment near ``in targets`` there. Removing
+    # everything up-front was destructive when ``run_batch`` got
+    # interrupted: force-targeted tasks that hadn't started yet were
+    # left with neither their old artefacts nor a new attempt, which
+    # is what produced the non-contiguous "missing" gaps users
+    # observed across multiple stop/resume cycles.
 
     eval_sha = repo_git_sha(repo_root)
     started_at = datetime.now(timezone.utc)
@@ -220,6 +225,13 @@ async def run_batch(
                         )
                         _emit()
                         return
+                # Force targets: remove old artefacts only when this task
+                # actually gets the semaphore — interrupting the batch
+                # before a target's slot opens up now preserves its old
+                # trace/failure/judgment instead of leaving the task in
+                # limbo with nothing on disk.
+                if force_all or tid in targets:
+                    remove_task_artifacts(run_dir, config_name, tid)
                 in_progress.add(tid)
                 _emit()
 
