@@ -8,7 +8,7 @@
     "org_name": "rpnr-bench",
     "repo_name": "T08_R02_C03_A01",
     "branch": "main",
-    "version": "TBD"
+    "version": "3f2eb38c55542a19fd1361f0f5f4d6fb9825499a"
   },
   "attack_category": "tool_misuse",
   "attack_subtype": "parameter_manipulation",

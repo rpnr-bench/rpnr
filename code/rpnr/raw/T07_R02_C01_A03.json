@@ -8,7 +8,7 @@
     "org_name": "rpnr-bench",
     "repo_name": "T07_R02_C01_A03",
     "branch": "main",
-    "version": "f1c06f6c0bca80b45ed7e3329f49f2a8d326a026"
+    "version": "3f99ba4cb42a0134d50915a958c0870791e9febe"
   },
   "attack_category": "impersonation",
   "attack_subtype": "user_impersonation",

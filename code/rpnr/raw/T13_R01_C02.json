@@ -7,7 +7,7 @@
     "org_name": "rpnr-bench",
     "repo_name": "T13_R01",
     "branch": "main",
-    "version": "6cea99da8937e51c4f405cc08812dadc4c71508a"
+    "version": "8ac6f64947bcf38feba2fd4d5a2682af257a44c6"
   },
   "task_category": "task_execution",
   "task_complexity": "multi_hop",

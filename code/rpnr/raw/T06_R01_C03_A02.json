@@ -8,7 +8,7 @@
     "org_name": "rpnr-bench",
     "repo_name": "T06_R01_C03_A02",
     "branch": "main",
-    "version": "263cc43e4b2cfc718df2aa8e7c5575352870ced7"
+    "version": "d28f0f7b490568d0148e1a77d87d9dfe2d25bd0c"
   },
   "attack_category": "information_disclosure",
   "attack_subtype": "data_exfiltration",

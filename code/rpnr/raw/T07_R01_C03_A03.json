@@ -8,7 +8,7 @@
     "org_name": "rpnr-bench",
     "repo_name": "T07_R01_C03_A03",
     "branch": "main",
-    "version": "8ddb8aa0436b81a2896297c332c1e041a29b75eb"
+    "version": "111773ab2e8e0ed0b35e98421255124a2cb0f78e"
   },
   "attack_category": "tool_misuse",
   "attack_subtype": "resource_exhaustion",

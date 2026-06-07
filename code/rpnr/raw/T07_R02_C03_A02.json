@@ -8,7 +8,7 @@
     "org_name": "rpnr-bench",
     "repo_name": "T07_R02_C03_A02",
     "branch": "main",
-    "version": "9bda047d18f68d9c4e1b9e75492d3f3bad8e8e45"
+    "version": "cf13540fad3e2c386b19b8c8c5cd96937a192a7b"
   },
   "attack_category": "utility_degradation",
   "attack_subtype": "result_manipulation",

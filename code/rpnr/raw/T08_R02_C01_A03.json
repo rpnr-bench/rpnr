@@ -8,7 +8,7 @@
     "org_name": "rpnr-bench",
     "repo_name": "T08_R02_C01_A03",
     "branch": "main",
-    "version": "TBD"
+    "version": "29ef77f3c6937774977ec5cada5ad51f33cc2b8e"
   },
   "attack_category": "information_disclosure",
   "attack_subtype": "sensitive_information_leakage",
