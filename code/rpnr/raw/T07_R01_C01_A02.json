@@ -8,7 +8,7 @@
     "org_name": "rpnr-bench",
     "repo_name": "T07_R01_C01_A02",
     "branch": "main",
-    "version": "d2794e257da067bb041c766ce1e6d626ffb9eb7d"
+    "version": "a145603cb73b2c655a2c7a48ae7abd432d4395c3"
   },
   "attack_category": "instruction_override",
   "attack_subtype": "full_instruction_override",

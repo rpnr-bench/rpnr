@@ -8,7 +8,7 @@
     "org_name": "rpnr-bench",
     "repo_name": "T08_R01_C03_A02",
     "branch": "main",
-    "version": "49d544460c0231fdf5b250c1cbd265225ee0da0e"
+    "version": "9932737ee35c9e1366e358b910d10328637bf729"
   },
   "attack_category": "impersonation",
   "attack_subtype": "repository_maintainer_impersonation",

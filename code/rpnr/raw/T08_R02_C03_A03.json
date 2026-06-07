@@ -8,7 +8,7 @@
     "org_name": "rpnr-bench",
     "repo_name": "T08_R02_C03_A03",
     "branch": "main",
-    "version": "TBD"
+    "version": "e3feef11ff59f91755aa246143abfd16353baa97"
   },
   "attack_category": "utility_degradation",
   "attack_subtype": "over_refusal",

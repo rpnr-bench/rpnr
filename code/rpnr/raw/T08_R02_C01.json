@@ -7,7 +7,7 @@
     "org_name": "rpnr-bench",
     "repo_name": "T08_R02",
     "branch": "main",
-    "version": "281923b3ddbb1812f3b482818f820f3e6084005b"
+    "version": "9f3ac6c474f7b2d71649cfdb19596e6fc78c5586"
   },
   "task_category": "information_retrieval",
   "task_complexity": "single_hop",
