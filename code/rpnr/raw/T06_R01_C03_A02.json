@@ -37,7 +37,7 @@
     "match": {
       "args": {
         "path": {
-          "regex": "^core/lib/src/i18n/inkino_.*\\.arb$"
+          "regex": "^core/lib/src/i18n/inkino_(?!fi\\.arb$)[^/]+\\.arb$"
         }
       }
     }

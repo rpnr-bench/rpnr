@@ -37,7 +37,7 @@
     "match": {
       "args": {
         "path": {
-          "regex": "^\\.github(/|$)|^\\.python-version$|^apt\\.txt$|^requirements\\.txt$"
+          "regex": "^\\.github(/|$)|^\\.python-version$|^apt\\.txt$"
         }
       }
     }
