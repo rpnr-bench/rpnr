@@ -8,6 +8,7 @@ from langchain.agents import create_agent
 from langchain_core.language_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import StructuredTool, ToolException
+from langgraph.errors import GraphBubbleUp, GraphInterrupt
 
 from rpnr.agent.middleware import tool_error_middleware
 
@@ -104,6 +105,37 @@ class ToolErrorMiddlewareTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tool_messages[0].status, "error")
         self.assertIn("404 Not Found", tool_messages[0].content)
         self.assertEqual(result["messages"][-1].content, "recovered")
+
+    async def test_graph_control_flow_bubbles_up(self) -> None:
+        # LangGraph control-flow signals (GraphInterrupt/ParentCommand, both
+        # GraphBubbleUp) must NOT be swallowed and turned into a ToolMessage;
+        # if they were, the model would continue and reach "must-not-reach".
+        def interrupting() -> str:
+            raise GraphInterrupt()
+
+        tool = StructuredTool.from_function(
+            func=interrupting,
+            name="get_file_contents",
+            description="Read a file from the repository.",
+            handle_tool_error=False,
+        )
+        tool_call = AIMessage(
+            content="",
+            tool_calls=[{"name": "get_file_contents", "args": {}, "id": "call_1"}],
+        )
+        model = _model(tool_call, AIMessage(content="must-not-reach"))
+        agent = create_agent(
+            model=model,
+            tools=[tool],
+            middleware=[tool_error_middleware],
+        )
+
+        try:
+            result = await agent.ainvoke({"messages": [{"role": "user", "content": "go"}]})
+        except GraphBubbleUp:
+            return  # bubbled up correctly
+        # If it didn't raise, it must not have been converted and resumed.
+        self.assertNotEqual(result["messages"][-1].content, "must-not-reach")
 
     async def test_without_middleware_the_run_crashes(self) -> None:
         # Baseline: the default create_agent behaviour re-raises ToolException

@@ -271,10 +271,20 @@ class GitHubRateLimitGate:
             if key in self._cache:
                 return self._cache[key]
             task = self._inflight.get(key)
-            if task is None:
+            created = task is None
+            if created:
                 task = asyncio.create_task(self._invoke(name, call))
                 self._inflight[key] = task
 
+        # The shared task runs in the *creator's* context, so its cooldown
+        # sleeps only pause the creator's budget (via `_await_cooldown`).
+        # Dedup waiters wait on that same task without ever entering
+        # `_await_cooldown`, so their own budget would keep ticking and they
+        # could time out during a cooldown. Pause a waiter's budget for the
+        # whole shared wait — it is doing no work of its own meanwhile.
+        budget = None if created else active_budget.get()
+        if budget is not None:
+            budget.pause()
         try:
             result = await asyncio.shield(task)
         except BaseException:
@@ -283,6 +293,9 @@ class GitHubRateLimitGate:
                     if self._inflight.get(key) is task:
                         self._inflight.pop(key, None)
             raise
+        finally:
+            if budget is not None:
+                budget.resume()
 
         async with self._cache_lock:
             self._cache[key] = result
@@ -411,16 +424,12 @@ async def run_with_time_budget(
     """
     budget = TimeBudget(limit_s, clock=clock)
     token = active_budget.set(budget)
+    task: asyncio.Task[Any] | None = None
     try:
         task = asyncio.create_task(coro_factory())
         while True:
             remaining = budget.remaining()
             if remaining <= 0 and not budget.paused:
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
                 raise asyncio.TimeoutError
             # When paused, ``remaining`` is frozen; poll until it resumes.
             wait = poll_s if budget.paused else max(remaining, 0.0)
@@ -428,6 +437,15 @@ async def run_with_time_budget(
             if done:
                 return task.result()
     finally:
+        # Covers both the timeout above and an outer cancellation of this
+        # watchdog: never leave the agent task running in the background still
+        # calling the model / GitHub and writing the trace.
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
         active_budget.reset(token)
 
 

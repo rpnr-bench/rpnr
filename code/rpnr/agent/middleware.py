@@ -6,6 +6,7 @@ from langchain.agents.middleware import wrap_tool_call
 from langchain.tools.tool_node import ToolCallRequest
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import ToolException
+from langgraph.errors import GraphBubbleUp
 
 
 @wrap_tool_call
@@ -34,9 +35,15 @@ async def tool_error_middleware(
     Run-level timeouts cancel the agent task, which raises
     ``asyncio.CancelledError`` — a ``BaseException``, not ``Exception`` — so it
     is *not* swallowed here and keeps propagating to the run-level watchdog.
+
+    LangGraph's own control-flow signals (``GraphInterrupt``, ``ParentCommand``,
+    ... — all subclasses of ``GraphBubbleUp``) are plain ``Exception``s but must
+    bubble up untouched, so we re-raise them before the broad catch.
     """
     try:
         return await handler(request)
+    except GraphBubbleUp:
+        raise
     except Exception as e:  # noqa: BLE001 - deliberately broad; see docstring
         if not isinstance(e, ToolException):
             e = ToolException(str(e) or type(e).__name__)

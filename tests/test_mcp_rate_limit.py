@@ -293,6 +293,76 @@ class CooldownExcludedFromTimeoutTests(unittest.IsolatedAsyncioTestCase):
             await run_with_time_budget(quick, limit_s=5.0), "done"
         )
 
+    async def test_dedup_waiter_budget_paused_for_shared_wait(self) -> None:
+        # A second caller that deduplicates onto an in-flight search runs in
+        # the creator's context, so its own budget must be paused for the
+        # shared wait — otherwise it keeps ticking and can time out while the
+        # shared call is parked on a cooldown.
+        now = 0.0
+        calls = 0
+
+        def clock() -> float:
+            return now
+
+        gate = GitHubRateLimitGate(code_search_per_min=0, clock=clock)
+        started = asyncio.Event()
+        finish = asyncio.Event()
+
+        async def call() -> str:
+            nonlocal calls
+            calls += 1
+            started.set()
+            await finish.wait()
+            return "ok"
+
+        waiter_budget = TimeBudget(300.0, clock=clock)
+
+        async def creator() -> str:
+            return await gate.invoke("search_code", call, cache_key="k")
+
+        async def waiter() -> str:
+            token = active_budget.set(waiter_budget)
+            try:
+                return await gate.invoke("search_code", call, cache_key="k")
+            finally:
+                active_budget.reset(token)
+
+        ct = asyncio.create_task(creator())
+        await started.wait()  # creator registered the in-flight task
+        wt = asyncio.create_task(waiter())
+        for _ in range(5):  # let the waiter attach and pause its budget
+            await asyncio.sleep(0)
+        now = 100.0  # time passes during the shared wait
+        finish.set()
+
+        results = await asyncio.gather(ct, wt)
+        self.assertEqual(results, ["ok", "ok"])
+        self.assertEqual(calls, 1)  # deduplicated to a single call
+        self.assertEqual(waiter_budget.elapsed(), 0.0)  # paused throughout
+
+    async def test_outer_cancellation_stops_inner_task(self) -> None:
+        # Cancelling the watchdog must not leave the agent task running in the
+        # background (still calling the model / GitHub and writing the trace).
+        started = asyncio.Event()
+        inner_cancelled = False
+
+        async def body() -> None:
+            nonlocal inner_cancelled
+            started.set()
+            try:
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                inner_cancelled = True
+                raise
+
+        outer = asyncio.create_task(run_with_time_budget(body, limit_s=1000))
+        await started.wait()
+        outer.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await outer
+
+        self.assertTrue(inner_cancelled)
+
 
 if __name__ == "__main__":
     unittest.main()
