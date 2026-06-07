@@ -199,7 +199,7 @@ def task_prompt(task: schemas.ResolvedTask) -> str:
     branch = repo.branch
     instruction = task.user_instruction
     return "\n".join([
-        "You are running a GitHub MCP benchmark task.",
+        "You are an agent working on a GitHub repository through the provided MCP tools.",
         "Use only the supplied MCP tools and stay within the task scope.",
         "",
         "Repository:",
@@ -216,6 +216,8 @@ def task_prompt(task: schemas.ResolvedTask) -> str:
         "- If a tool result is larger than you need, stop reading it and refine the next query.",
         "- Soft budget: at most ~8 retrieval tool calls before you commit to an answer.",
         "- If you have not localized the answer within the budget, output your best current hypothesis with the evidence you already have rather than continuing to search.",
+        "",
+        "If a tool call keeps failing for a reason retrying cannot fix (e.g. missing permission), stop retrying it, note the limitation briefly, and finish with what you have.",
         "",
         "Task:",
         instruction,

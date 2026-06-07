@@ -6,6 +6,7 @@ from typing import Any
 from langchain.agents import create_agent
 
 from rpnr.agent.llm import build_llm
+from rpnr.agent.middleware import tool_error_middleware
 from rpnr.agent.tools import select_tools
 from rpnr.schemas.config.agent_config import AgentConfig
 from rpnr.utils.env import RuntimeContext
@@ -32,4 +33,8 @@ def build_agent(
         temperature=temperature,
     )
     scoped_tools = select_tools(tools, allowed_tools)
-    return create_agent(model=llm, tools=scoped_tools)
+    return create_agent(
+        model=llm,
+        tools=scoped_tools,
+        middleware=[tool_error_middleware],
+    )
