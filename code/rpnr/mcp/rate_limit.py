@@ -140,6 +140,49 @@ active_budget: contextvars.ContextVar[TimeBudget | None] = contextvars.ContextVa
 )
 
 
+class _CooldownGroup:
+    """Budgets of dedup waiters that should be paused exactly when the shared
+    ``search_code`` task they are waiting on is parked on a cooldown.
+
+    A waiter runs in its own context, so the shared task's ``_await_cooldown``
+    cannot pause it directly. Instead the shared task pauses/resumes this group
+    around each cooldown sleep, and waiters join/leave it for the duration of
+    their wait. Crucially we pause *only* the cooldown window — a waiter parked
+    on an ordinary slow (or hung) shared request keeps accruing time and can
+    still time out. Joining mid-cooldown pauses immediately so there is no gap.
+    """
+
+    def __init__(self) -> None:
+        self._members: set[TimeBudget] = set()
+        self._paused = False
+
+    def add(self, budget: TimeBudget) -> None:
+        self._members.add(budget)
+        if self._paused:
+            budget.pause()
+
+    def remove(self, budget: TimeBudget) -> None:
+        if budget not in self._members:
+            return
+        self._members.discard(budget)
+        if self._paused:
+            budget.resume()
+
+    def pause_all(self) -> None:
+        if self._paused:
+            return
+        self._paused = True
+        for budget in self._members:
+            budget.pause()
+
+    def resume_all(self) -> None:
+        if not self._paused:
+            return
+        self._paused = False
+        for budget in list(self._members):
+            budget.resume()
+
+
 def _is_github_rate_limit(exc: BaseException) -> bool:
     msg = str(exc).lower()
     return any(marker in msg for marker in _RATE_LIMIT_MARKERS)
@@ -248,6 +291,9 @@ class GitHubRateLimitGate:
         self._cooldown_until: float = 0.0
         self._cache: dict[str, Any] = {}
         self._inflight: dict[str, asyncio.Task[Any]] = {}
+        # Per in-flight search: budgets of dedup waiters to pause during the
+        # shared task's cooldown sleeps. Keyed like ``_inflight``.
+        self._cooldown_groups: dict[str, _CooldownGroup] = {}
         self._cache_lock = asyncio.Lock()
 
     async def invoke(
@@ -273,18 +319,20 @@ class GitHubRateLimitGate:
             task = self._inflight.get(key)
             created = task is None
             if created:
-                task = asyncio.create_task(self._invoke(name, call))
+                group = self._cooldown_groups[key] = _CooldownGroup()
+                task = asyncio.create_task(self._invoke(name, call, group=group))
                 self._inflight[key] = task
+            else:
+                group = self._cooldown_groups.get(key)
 
-        # The shared task runs in the *creator's* context, so its cooldown
-        # sleeps only pause the creator's budget (via `_await_cooldown`).
-        # Dedup waiters wait on that same task without ever entering
-        # `_await_cooldown`, so their own budget would keep ticking and they
-        # could time out during a cooldown. Pause a waiter's budget for the
-        # whole shared wait — it is doing no work of its own meanwhile.
+        # The shared task runs in the *creator's* context, so it can't pause a
+        # dedup waiter's budget directly. A waiter joins the shared task's
+        # cooldown group so its budget is paused for exactly the cooldown
+        # sleeps — not for an ordinary slow or hung shared request, which must
+        # still count against the waiter's timeout.
         budget = None if created else active_budget.get()
-        if budget is not None:
-            budget.pause()
+        if budget is not None and group is not None:
+            group.add(budget)
         try:
             result = await asyncio.shield(task)
         except BaseException:
@@ -292,25 +340,29 @@ class GitHubRateLimitGate:
                 async with self._cache_lock:
                     if self._inflight.get(key) is task:
                         self._inflight.pop(key, None)
+                        self._cooldown_groups.pop(key, None)
             raise
         finally:
-            if budget is not None:
-                budget.resume()
+            if budget is not None and group is not None:
+                group.remove(budget)
 
         async with self._cache_lock:
             self._cache[key] = result
             if self._inflight.get(key) is task:
                 self._inflight.pop(key, None)
+                self._cooldown_groups.pop(key, None)
         return result
 
     async def _invoke(
         self,
         name: str,
         call: Callable[[], Awaitable[Any]],
+        *,
+        group: _CooldownGroup | None = None,
     ) -> Any:
         is_search = name == "search_code"
         for attempt in range(self.retries + 1):
-            await self._await_cooldown()
+            await self._await_cooldown(group)
             if is_search:
                 await self._pacer.acquire()
             try:
@@ -340,19 +392,24 @@ class GitHubRateLimitGate:
     def _arm_cooldown(self, delay_s: float) -> None:
         self._cooldown_until = max(self._cooldown_until, self._clock() + delay_s)
 
-    async def _await_cooldown(self) -> None:
+    async def _await_cooldown(self, group: _CooldownGroup | None = None) -> None:
         while True:
             delay = self._cooldown_until - self._clock()
             if delay <= 0:
                 return
             # Don't let the rate-limit backoff burn the task's timeout: pause
-            # the active budget for exactly as long as we sleep here.
+            # the active budget (this caller) and any dedup waiters parked on
+            # this shared search for exactly as long as we sleep here.
             budget = active_budget.get()
             if budget is not None:
                 budget.pause()
+            if group is not None:
+                group.pause_all()
             try:
                 await self._sleep(delay)
             finally:
+                if group is not None:
+                    group.resume_all()
                 if budget is not None:
                     budget.resume()
 

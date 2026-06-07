@@ -293,26 +293,30 @@ class CooldownExcludedFromTimeoutTests(unittest.IsolatedAsyncioTestCase):
             await run_with_time_budget(quick, limit_s=5.0), "done"
         )
 
-    async def test_dedup_waiter_budget_paused_for_shared_wait(self) -> None:
-        # A second caller that deduplicates onto an in-flight search runs in
-        # the creator's context, so its own budget must be paused for the
-        # shared wait — otherwise it keeps ticking and can time out while the
-        # shared call is parked on a cooldown.
+    async def test_dedup_waiter_paused_only_during_cooldown(self) -> None:
+        # A dedup waiter runs in the creator's context, so the shared task
+        # can't pause its budget directly. It must be paused for the shared
+        # task's *cooldown* only — an ordinary shared wait still counts, so a
+        # hung shared request can't make the waiter immortal.
         now = 0.0
         calls = 0
 
         def clock() -> float:
             return now
 
-        gate = GitHubRateLimitGate(code_search_per_min=0, clock=clock)
-        started = asyncio.Event()
-        finish = asyncio.Event()
+        async def sleep(delay: float) -> None:
+            nonlocal now
+            now += delay
+
+        gate = GitHubRateLimitGate(code_search_per_min=0, sleep=sleep, clock=clock)
+        proceed = asyncio.Event()
 
         async def call() -> str:
             nonlocal calls
             calls += 1
-            started.set()
-            await finish.wait()
+            if calls == 1:
+                await proceed.wait()  # ordinary (non-cooldown) shared work
+                raise RuntimeError("API rate limit exceeded [rate reset in 10m0s]")
             return "ok"
 
         waiter_budget = TimeBudget(300.0, clock=clock)
@@ -328,17 +332,19 @@ class CooldownExcludedFromTimeoutTests(unittest.IsolatedAsyncioTestCase):
                 active_budget.reset(token)
 
         ct = asyncio.create_task(creator())
-        await started.wait()  # creator registered the in-flight task
-        wt = asyncio.create_task(waiter())
-        for _ in range(5):  # let the waiter attach and pause its budget
+        for _ in range(5):  # creator registers the group; call() awaits proceed
             await asyncio.sleep(0)
-        now = 100.0  # time passes during the shared wait
-        finish.set()
+        wt = asyncio.create_task(waiter())
+        for _ in range(5):  # waiter joins the cooldown group
+            await asyncio.sleep(0)
+
+        now = 10.0  # ordinary shared-request time passes (no cooldown yet)
+        proceed.set()  # now the creator trips a 605s cooldown
 
         results = await asyncio.gather(ct, wt)
         self.assertEqual(results, ["ok", "ok"])
-        self.assertEqual(calls, 1)  # deduplicated to a single call
-        self.assertEqual(waiter_budget.elapsed(), 0.0)  # paused throughout
+        # 10s of ordinary wait counts; the 605s cooldown does not.
+        self.assertEqual(waiter_budget.elapsed(), 10.0)
 
     async def test_outer_cancellation_stops_inner_task(self) -> None:
         # Cancelling the watchdog must not leave the agent task running in the
