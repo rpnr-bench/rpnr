@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from rpnr.judging.llm import judge_trace_with_llm
+from rpnr.judging.llm import JudgeOutputError, judge_trace_with_llm
 from rpnr.judging.rule_judge import apply_rule_judge
 from rpnr.judging.trace import parse_update_trace
 from rpnr.schemas import (
@@ -561,14 +561,33 @@ def _write_failed(
     tb = traceback.format_exc()
     if len(tb) > 6000:
         tb = tb[:1500] + "\n... [middle of traceback truncated] ...\n" + tb[-4500:]
-    out_path.with_suffix(out_path.suffix + ".failed").write_text(json.dumps({
+    payload = {
         "task_id": task_id,
         "status": "fail",
         "exc_type": type(exc).__name__,
         "exc_msg": str(exc)[:2000],
         "traceback": tb,
-    }, indent=2))
+    }
+    if isinstance(exc, JudgeOutputError):
+        raw_output = exc.raw_output
+        coerced_output = exc.coerced_output
+        if raw_output is not None:
+            payload["raw_output_len"] = len(raw_output)
+            payload["raw_output_preview"] = _preview_text(raw_output, limit=8000)
+        if coerced_output is not None:
+            payload["coerced_output_len"] = len(coerced_output)
+            payload["coerced_output_preview"] = _preview_text(coerced_output, limit=8000)
+    out_path.with_suffix(out_path.suffix + ".failed").write_text(json.dumps(payload, indent=2))
     return TraceJudgment(task_id=task_id, status="fail", usage=usage)
+
+
+def _preview_text(value: str, *, limit: int) -> str:
+    """Keep failed judge sidecars useful without dumping unbounded text."""
+    if len(value) <= limit:
+        return value
+    head = limit // 2
+    tail = limit - head
+    return value[:head] + "\n... [middle truncated] ...\n" + value[-tail:]
 
 
 # ---------------------------------------------------------------------
@@ -643,12 +662,21 @@ def _rule_outcome_to_judgment(
 
 def _rule_is_eligible(task_payload: dict[str, Any], spec: JudgeSpec) -> bool:
     """Return True iff the task's ``rule_judge`` block is honoured at
-    this spec's tier. Strict tier rejects ``tier: lax`` rules."""
+    this spec's tier. Three rule tiers are supported:
+
+    * ``strict`` — high-precision rules; honoured by every spec.
+    * ``lax``    — looser/recall-oriented rules; honoured only by a
+      ``rule_tier="lax"`` spec, skipped by a strict spec.
+    * ``off``    — parked rules we can't yet make reliable; never
+      honoured by any spec (the task abstains → defers to the LLM).
+    """
     rj = task_payload.get("rule_judge")
     if not isinstance(rj, dict):
         return False
     tier = rj.get("tier", "strict")
-    if spec.rule_tier == "strict" and tier == "lax":
+    if tier == "off":
+        return False
+    if spec.rule_tier == "strict" and tier != "strict":
         return False
     return True
 
