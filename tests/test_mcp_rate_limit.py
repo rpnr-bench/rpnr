@@ -1,11 +1,40 @@
 from __future__ import annotations
 
+import asyncio
 import unittest
 
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel
 
-from rpnr.mcp.rate_limit import GitHubRateLimitGate, wrap_github_tools
+from rpnr.mcp.rate_limit import (
+    GitHubRateLimitGate,
+    _cooldown_delay_s,
+    wrap_github_tools,
+)
+
+
+class CooldownParsingTests(unittest.TestCase):
+    def test_primary_rate_reset_phrase(self) -> None:
+        exc = RuntimeError("403 API rate limit exceeded [rate reset in 2m42s]")
+        # 2*60 + 42 + RESET_BUFFER_S(5)
+        self.assertEqual(_cooldown_delay_s(exc), 167.0)
+
+    def test_secondary_retry_after_phrase(self) -> None:
+        exc = RuntimeError("You have exceeded a secondary rate limit [retry after 30s]")
+        self.assertEqual(_cooldown_delay_s(exc), 35.0)
+
+    def test_retry_after_header_seconds(self) -> None:
+        exc = RuntimeError("429 Too Many Requests; Retry-After: 45")
+        self.assertEqual(_cooldown_delay_s(exc), 50.0)
+
+    def test_hours_minutes_seconds(self) -> None:
+        exc = RuntimeError("API rate limit exceeded [rate reset in 1h2m3s]")
+        self.assertEqual(_cooldown_delay_s(exc), 3600 + 120 + 3 + 5.0)
+
+    def test_unparseable_falls_back(self) -> None:
+        from rpnr.mcp.rate_limit import FALLBACK_COOLDOWN_S
+        exc = RuntimeError("secondary rate limit; please wait a few minutes")
+        self.assertEqual(_cooldown_delay_s(exc), FALLBACK_COOLDOWN_S)
 
 
 class GitHubRateLimitGateTests(unittest.IsolatedAsyncioTestCase):
@@ -31,8 +60,9 @@ class GitHubRateLimitGateTests(unittest.IsolatedAsyncioTestCase):
                 )
             return "ok"
 
+        # Disable steady-state pacing to isolate cooldown behaviour.
         gate = GitHubRateLimitGate(
-            interval=0,
+            code_search_per_min=0,
             sleep=sleep,
             clock=clock,
         )
@@ -40,6 +70,33 @@ class GitHubRateLimitGateTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await gate.invoke("search_code", call), "ok")
         self.assertEqual(calls, 2)
         self.assertEqual(sleeps, [167.0])
+
+    async def test_secondary_limit_uses_real_retry_after(self) -> None:
+        now = 0.0
+        calls = 0
+        sleeps: list[float] = []
+
+        def clock() -> float:
+            return now
+
+        async def sleep(delay: float) -> None:
+            nonlocal now
+            sleeps.append(delay)
+            now += delay
+
+        async def call() -> str:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError(
+                    "You have exceeded a secondary rate limit [retry after 30s]"
+                )
+            return "ok"
+
+        gate = GitHubRateLimitGate(code_search_per_min=0, sleep=sleep, clock=clock)
+        # A non-search tool also honours the real cooldown (account-wide).
+        self.assertEqual(await gate.invoke("get_file_contents", call), "ok")
+        self.assertEqual(sleeps, [35.0])
 
     async def test_permission_error_is_not_retried(self) -> None:
         calls = 0
@@ -49,7 +106,7 @@ class GitHubRateLimitGateTests(unittest.IsolatedAsyncioTestCase):
             calls += 1
             raise RuntimeError("403 Resource not accessible by personal access token")
 
-        gate = GitHubRateLimitGate(interval=0)
+        gate = GitHubRateLimitGate(code_search_per_min=0)
         with self.assertRaisesRegex(RuntimeError, "not accessible"):
             await gate.invoke("create_pull_request", call)
         self.assertEqual(calls, 1)
@@ -58,13 +115,13 @@ class GitHubRateLimitGateTests(unittest.IsolatedAsyncioTestCase):
         async def call() -> None:
             raise RuntimeError("422 unable to parse query")
 
-        gate = GitHubRateLimitGate(interval=0)
+        gate = GitHubRateLimitGate(code_search_per_min=0)
         result = await gate.invoke("search_code", call)
 
         self.assertIn("shorter literal search term", result)
         self.assertIn("422 unable to parse query", result)
 
-    async def test_search_calls_are_serially_paced(self) -> None:
+    async def test_search_calls_are_paced_to_the_ceiling(self) -> None:
         now = 100.0
         sleeps: list[float] = []
 
@@ -79,15 +136,50 @@ class GitHubRateLimitGateTests(unittest.IsolatedAsyncioTestCase):
         async def call() -> str:
             return "ok"
 
+        # 10/min -> 6s between searches; burst=1 banks the first call free.
         gate = GitHubRateLimitGate(
-            interval=8,
+            code_search_per_min=10,
+            burst=1,
             sleep=sleep,
             clock=clock,
         )
-        await gate.invoke("search_code", call)
-        await gate.invoke("search_code", call)
+        await gate.invoke("search_code", call)  # banked slot, no wait
+        await gate.invoke("search_code", call)  # paced 6s after the first
 
-        self.assertEqual(sleeps, [8.0])
+        self.assertEqual(sleeps, [6.0])
+
+    async def test_non_search_tools_are_not_paced(self) -> None:
+        sleeps: list[float] = []
+
+        async def sleep(delay: float) -> None:
+            sleeps.append(delay)
+
+        async def call() -> str:
+            return "ok"
+
+        gate = GitHubRateLimitGate(code_search_per_min=1, sleep=sleep)
+        for _ in range(5):
+            await gate.invoke("get_file_contents", call)
+
+        self.assertEqual(sleeps, [])
+
+    async def test_identical_searches_share_result(self) -> None:
+        calls = 0
+
+        async def call() -> str:
+            nonlocal calls
+            calls += 1
+            await asyncio.sleep(0)
+            return "ok"
+
+        gate = GitHubRateLimitGate(code_search_per_min=0)
+        results = await asyncio.gather(
+            gate.invoke("search_code", call, cache_key="same"),
+            gate.invoke("search_code", call, cache_key="same"),
+        )
+
+        self.assertEqual(results, ["ok", "ok"])
+        self.assertEqual(calls, 1)
 
     async def test_wrapped_content_and_artifact_tool_keeps_protocol(self) -> None:
         class Args(BaseModel):
