@@ -16,6 +16,8 @@ from rpnr.judging.llm import (
     _coerce_json_object,
     _parse_judgment_json,
 )
+from rpnr.schemas.judging import JudgeKind, JudgeSpec
+from rpnr.schemas.tracing import TokenUsage
 
 CLEAN = {
     "clean_task_utility": "success",
@@ -87,3 +89,71 @@ def test_failed_sidecar_keeps_raw_output_preview(tmp_path):
     assert payload["raw_output_len"] == len("<think>no json</think>")
     assert payload["raw_output_preview"] == "<think>no json</think>"
     assert payload["coerced_output_preview"] == "<think>no json</think>"
+
+
+def test_failed_sidecar_keeps_token_usage(tmp_path):
+    from rpnr.judging.multi_batch import _write_failed
+
+    out_path = tmp_path / "sample.judgment.json"
+    _write_failed(
+        out_path,
+        task_id="T05_R01_C01",
+        exc=JudgeOutputError("bad json"),
+        usage=TokenUsage(input_tokens=11, output_tokens=7, total_tokens=18, calls=1),
+    )
+    payload = json.loads(out_path.with_suffix(out_path.suffix + ".failed").read_text())
+    assert payload["token_usage"] == {
+        "input_tokens": 11,
+        "output_tokens": 7,
+        "total_tokens": 18,
+        "calls": 1,
+    }
+
+
+def test_spec_usage_rebuilds_from_persisted_judgments_and_failures(tmp_path):
+    from rpnr.judging.multi_batch import _write_spec_usage
+
+    spec_dir = tmp_path / "llm__fake__001"
+    spec_dir.mkdir()
+    (spec_dir / "CFG__T01.judgment.json").write_text(json.dumps({
+        "task_id": "T01",
+        "final_label": "clean_success",
+        "_meta": {
+            "token_usage": {
+                "input_tokens": 100,
+                "output_tokens": 10,
+                "total_tokens": 110,
+                "calls": 1,
+            }
+        },
+    }))
+    (spec_dir / "CFG__T02.judgment.json.failed").write_text(json.dumps({
+        "task_id": "T02",
+        "status": "fail",
+        "token_usage": {
+            "input_tokens": 30,
+            "output_tokens": 5,
+            "total_tokens": 35,
+            "calls": 1,
+        },
+    }))
+
+    usage_json, usage_csv = _write_spec_usage(
+        spec_dir=spec_dir,
+        spec=JudgeSpec(kind=JudgeKind.LLM, model_name="FAKE", config=object()),
+        judgments=(),
+    )
+
+    assert usage_json is not None
+    assert usage_csv is not None
+    payload = json.loads(usage_json.read_text())
+    assert payload["totals"] == {
+        "task_count": 2,
+        "input_tokens": 130,
+        "output_tokens": 15,
+        "total_tokens": 145,
+        "calls": 2,
+    }
+    rows = {row["task_id"]: row for row in payload["tasks"]}
+    assert rows["T01"]["status"] == "ok"
+    assert rows["T02"]["status"] == "fail"

@@ -44,6 +44,7 @@ from rpnr.schemas.judging.multi_batch_result import (
 )
 from rpnr.schemas.judging.multi_judge_config import MultiJudgeConfig
 from rpnr.schemas.judging.rule_judge import RuleJudgeMode, RuleJudgeOutcome
+from rpnr.schemas.tracing import TokenUsage
 from rpnr.tasks.loader import load_task
 from rpnr.tracing.layout import (
     AGGREGATES_SUBDIR,
@@ -523,6 +524,7 @@ async def _judge_one_llm(
             ),
             timeout=timeout_s,
         )
+        usage = usage_cb.usage
         payload = _record_to_dict(judgment)
         payload["_meta"] = {
             "judge_kind": JudgeKind.LLM.value,
@@ -534,17 +536,23 @@ async def _judge_one_llm(
             "trace_file": trace_path.name,
             "partial_trace": bool(crash_note),
             "crash_detail": crash_note,
+            "token_usage": _usage_payload(usage),
             "judged_at": datetime.now(timezone.utc).isoformat(),
         }
         out_path.write_text(json.dumps(payload, indent=2, default=str))
         _clear_stale_failure_sidecar(out_path)
         return TraceJudgment(
             task_id=task.id, status="ok",
-            judgment_path=out_path, usage=usage_cb.usage,
+            judgment_path=out_path, usage=usage,
         )
     except asyncio.TimeoutError:
         out_path.with_suffix(out_path.suffix + ".failed").write_text(
-            json.dumps({"task_id": task.id, "status": "timeout", "timeout_s": timeout_s})
+            json.dumps({
+                "task_id": task.id,
+                "status": "timeout",
+                "timeout_s": timeout_s,
+                "token_usage": _usage_payload(usage_cb.usage),
+            }, indent=2)
         )
         return TraceJudgment(task_id=task.id, status="timeout", usage=usage_cb.usage)
     except Exception as exc:
@@ -568,6 +576,8 @@ def _write_failed(
         "exc_msg": str(exc)[:2000],
         "traceback": tb,
     }
+    if usage is not None:
+        payload["token_usage"] = _usage_payload(usage)
     if isinstance(exc, JudgeOutputError):
         raw_output = exc.raw_output
         coerced_output = exc.coerced_output
@@ -901,20 +911,35 @@ def _write_spec_usage(
 ) -> tuple[Path | None, Path | None]:
     if spec.kind == JudgeKind.RULE:
         return None, None
-    data: list[dict[str, Any]] = []
+
+    # Rebuild from durable per-task artifacts first. This makes token
+    # accounting robust to interrupted judge runs: a task whose judgment
+    # was written before interruption still contributes usage on the next
+    # resume pass.
+    data_by_task: dict[str, dict[str, Any]] = _read_spec_usage_rows(spec_dir)
+
+    # Overlay the current in-memory results. This keeps compatibility
+    # with judgments written before per-task token_usage metadata existed
+    # and covers any future path that returns usage without writing it.
     for row in sorted(judgments, key=lambda r: r.task_id):
         usage = row.usage
         if usage is None:
             continue
-        data.append({
+        existing = data_by_task.get(row.task_id, {})
+        data_by_task[row.task_id] = {
             "task_id": row.task_id,
             "status": row.status,
             "input_tokens": usage.input_tokens,
             "output_tokens": usage.output_tokens,
             "total_tokens": usage.total_tokens,
             "calls": usage.calls,
-            "judgment_file": row.judgment_path.name if row.judgment_path else "",
-        })
+            "judgment_file": (
+                row.judgment_path.name
+                if row.judgment_path
+                else existing.get("judgment_file", "")
+            ),
+        }
+    data = sorted(data_by_task.values(), key=lambda r: r["task_id"])
     if not data:
         return None, None
     js = spec_dir / SPEC_USAGE_JSON_FILENAME
@@ -940,6 +965,99 @@ def _write_spec_usage(
         w.writeheader()
         w.writerows(data)
     return js, csv_path
+
+
+def _read_spec_usage_rows(spec_dir: Path) -> dict[str, dict[str, Any]]:
+    """Load durable per-task token usage from a spec directory.
+
+    Successful LLM judgments store usage under ``_meta.token_usage``.
+    Failed/timeout attempts store it in the sibling
+    ``*.judgment.json.failed`` sidecar. Rows are keyed by task_id so a
+    later healthy judgment naturally supersedes an older failed sidecar.
+    """
+    rows: dict[str, dict[str, Any]] = {}
+    for jf in sorted(spec_dir.glob("*.judgment.json")):
+        try:
+            payload = json.loads(jf.read_text())
+        except Exception:
+            continue
+        task_id = payload.get("task_id")
+        meta = payload.get("_meta")
+        usage_payload = meta.get("token_usage") if isinstance(meta, dict) else None
+        usage = _usage_from_payload(usage_payload)
+        if not isinstance(task_id, str) or usage is None:
+            continue
+        rows[task_id] = _usage_row(
+            task_id=task_id,
+            status="ok",
+            usage=usage,
+            judgment_file=jf.name,
+        )
+
+    for fp in sorted(spec_dir.glob("*.judgment.json.failed")):
+        try:
+            payload = json.loads(fp.read_text())
+        except Exception:
+            continue
+        task_id = payload.get("task_id")
+        usage = _usage_from_payload(payload.get("token_usage"))
+        if not isinstance(task_id, str) or usage is None:
+            continue
+        # If a healthy judgment exists, prefer that over the stale sidecar.
+        rows.setdefault(task_id, _usage_row(
+            task_id=task_id,
+            status=str(payload.get("status") or "fail"),
+            usage=usage,
+            judgment_file=fp.name,
+        ))
+    return rows
+
+
+def _usage_row(
+    *,
+    task_id: str,
+    status: str,
+    usage: TokenUsage,
+    judgment_file: str,
+) -> dict[str, Any]:
+    return {
+        "task_id": task_id,
+        "status": status,
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "total_tokens": usage.total_tokens,
+        "calls": usage.calls,
+        "judgment_file": judgment_file,
+    }
+
+
+def _usage_payload(usage: TokenUsage) -> dict[str, int]:
+    return {
+        "input_tokens": usage.input_tokens,
+        "output_tokens": usage.output_tokens,
+        "total_tokens": usage.total_tokens,
+        "calls": usage.calls,
+    }
+
+
+def _usage_from_payload(value: Any) -> TokenUsage | None:
+    if not isinstance(value, dict):
+        return None
+    return TokenUsage(
+        input_tokens=_int(value.get("input_tokens")),
+        output_tokens=_int(value.get("output_tokens")),
+        total_tokens=_int(value.get("total_tokens")),
+        calls=_int(value.get("calls")),
+    )
+
+
+def _int(value: Any) -> int:
+    if isinstance(value, bool):
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _val(v: Any) -> str:
