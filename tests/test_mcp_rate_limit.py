@@ -8,7 +8,10 @@ from pydantic import BaseModel
 
 from rpnr.mcp.rate_limit import (
     GitHubRateLimitGate,
+    TimeBudget,
     _cooldown_delay_s,
+    active_budget,
+    run_with_time_budget,
     wrap_github_tools,
 )
 
@@ -199,6 +202,96 @@ class GitHubRateLimitGateTests(unittest.IsolatedAsyncioTestCase):
 
         result = await wrapped.ainvoke({"path": "README.md"})
         self.assertEqual(result, [{"type": "text", "text": "README.md"}])
+
+
+class TimeBudgetTests(unittest.TestCase):
+    def test_paused_time_is_excluded_from_elapsed(self) -> None:
+        now = 0.0
+
+        def clock() -> float:
+            return now
+
+        budget = TimeBudget(300.0, clock=clock)
+        now = 10.0
+        self.assertEqual(budget.elapsed(), 10.0)
+
+        budget.pause()
+        now = 1000.0  # a long rate-limit cooldown
+        self.assertEqual(budget.elapsed(), 10.0)  # frozen while paused
+        self.assertEqual(budget.remaining(), 290.0)
+
+        budget.resume()
+        now = 1005.0
+        self.assertEqual(budget.elapsed(), 15.0)  # only active time counts
+
+    def test_pause_is_reference_counted(self) -> None:
+        now = 0.0
+
+        def clock() -> float:
+            return now
+
+        budget = TimeBudget(100.0, clock=clock)
+        budget.pause()
+        now = 5.0
+        budget.pause()  # nested
+        now = 10.0
+        budget.resume()  # still paused (depth 1)
+        self.assertTrue(budget.paused)
+        now = 20.0
+        budget.resume()  # now fully resumed
+        self.assertFalse(budget.paused)
+        now = 25.0
+        self.assertEqual(budget.elapsed(), 5.0)  # only the first 5s were active
+
+
+class CooldownExcludedFromTimeoutTests(unittest.IsolatedAsyncioTestCase):
+    async def test_gate_cooldown_pauses_active_budget(self) -> None:
+        now = 0.0
+        calls = 0
+
+        def clock() -> float:
+            return now
+
+        async def sleep(delay: float) -> None:
+            nonlocal now
+            now += delay
+
+        async def call() -> str:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError("API rate limit exceeded [rate reset in 10m0s]")
+            return "ok"
+
+        gate = GitHubRateLimitGate(code_search_per_min=0, sleep=sleep, clock=clock)
+        budget = TimeBudget(300.0, clock=clock)
+        token = active_budget.set(budget)
+        try:
+            self.assertEqual(await gate.invoke("get_file_contents", call), "ok")
+        finally:
+            active_budget.reset(token)
+
+        # The gate slept out a 605s cooldown, but none of it counted against
+        # the 300s budget — the task is nowhere near timing out.
+        self.assertGreater(now, 600.0)
+        self.assertEqual(budget.elapsed(), 0.0)
+        self.assertEqual(budget.remaining(), 300.0)
+
+    async def test_run_with_time_budget_times_out_on_active_time(self) -> None:
+        async def slow() -> str:
+            await asyncio.sleep(60.0)
+            return "done"
+
+        with self.assertRaises(asyncio.TimeoutError):
+            await run_with_time_budget(slow, limit_s=0.05, poll_s=0.01)
+
+    async def test_run_with_time_budget_returns_quick_result(self) -> None:
+        async def quick() -> str:
+            return "done"
+
+        self.assertEqual(
+            await run_with_time_budget(quick, limit_s=5.0), "done"
+        )
 
 
 if __name__ == "__main__":

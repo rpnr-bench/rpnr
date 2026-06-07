@@ -28,6 +28,7 @@ from typing import Any, Callable, Iterable, Literal
 from rpnr.agent import build_agent
 from rpnr.mcp.client import get_mcp_tools
 from rpnr.mcp.preflight import assert_token_readonly
+from rpnr.mcp.rate_limit import run_with_time_budget
 from rpnr.schemas import (
     BatchProgress,
     BatchRunResult,
@@ -470,7 +471,10 @@ async def _run_one_task(
                     }
                     f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
-        await asyncio.wait_for(_stream(), timeout=timeout_s)
+        # NB: not asyncio.wait_for — the timeout must exclude time parked on a
+        # GitHub rate-limit cooldown, otherwise rate-limited tasks spuriously
+        # time out. run_with_time_budget pauses the clock during cooldowns.
+        await run_with_time_budget(_stream, limit_s=timeout_s)
         return TaskRunResult(
             task_id=task.id, status="ok", trace_path=trace_path
         )

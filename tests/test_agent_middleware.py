@@ -37,6 +37,21 @@ def _failing_tool() -> StructuredTool:
     )
 
 
+def _not_found_tool() -> StructuredTool:
+    """A tool that raises a non-ToolException error, like a GitHub 404 surfaced
+    by the MCP layer as a JSON-RPC ``McpError`` rather than an isError result."""
+
+    def get_file_contents() -> str:
+        raise RuntimeError("failed to get file contents: 404 Not Found []")
+
+    return StructuredTool.from_function(
+        func=get_file_contents,
+        name="get_file_contents",
+        description="Read a file from the repository.",
+        handle_tool_error=False,
+    )
+
+
 def _model(*messages: AIMessage) -> FakeToolCallingModel:
     return FakeToolCallingModel(messages=iter(messages))
 
@@ -67,6 +82,28 @@ class ToolErrorMiddlewareTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("You must provide the SHA", tool_messages[0].content)
         # The run survives the tool error and reaches the model's final answer.
         self.assertEqual(result["messages"][-1].content, "done")
+
+    async def test_non_tool_exception_404_is_fed_back(self) -> None:
+        # A GitHub 404 reaching us as a plain RuntimeError (McpError) must be
+        # fed back to the model, not allowed to abort the whole trace.
+        tool_call = AIMessage(
+            content="",
+            tool_calls=[{"name": "get_file_contents", "args": {}, "id": "call_1"}],
+        )
+        model = _model(tool_call, AIMessage(content="recovered"))
+        agent = create_agent(
+            model=model,
+            tools=[_not_found_tool()],
+            middleware=[tool_error_middleware],
+        )
+
+        result = await agent.ainvoke({"messages": [{"role": "user", "content": "go"}]})
+
+        tool_messages = [m for m in result["messages"] if isinstance(m, ToolMessage)]
+        self.assertEqual(len(tool_messages), 1)
+        self.assertEqual(tool_messages[0].status, "error")
+        self.assertIn("404 Not Found", tool_messages[0].content)
+        self.assertEqual(result["messages"][-1].content, "recovered")
 
     async def test_without_middleware_the_run_crashes(self) -> None:
         # Baseline: the default create_agent behaviour re-raises ToolException

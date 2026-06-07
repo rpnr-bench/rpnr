@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import re
 import time
@@ -75,6 +76,67 @@ _DURATION_PHRASE_RE = re.compile(
 _RETRY_AFTER_SECONDS_RE = re.compile(
     r"retry[\s-]*after\s*[:=]\s*(\d+)",
     re.IGNORECASE,
+)
+
+
+class TimeBudget:
+    """A wall-clock budget that can be *paused* while a task is parked on a
+    shared GitHub rate-limit cooldown.
+
+    A task's timeout is meant to bound how long the *agent* works, not how long
+    GitHub makes us wait. When a rate limit trips, every caller sleeps out the
+    real reset window (potentially minutes, and for the primary 5k/hour limit
+    up to an hour). Counting that sleep against the task timeout would make
+    rate-limited tasks spuriously time out. So the gate pauses this budget for
+    the duration of each cooldown sleep, and the run-level watchdog measures
+    ``elapsed()`` (which excludes paused time) instead of raw wall clock.
+
+    Pause/resume are reference-counted so nested or overlapping cooldown waits
+    behave correctly.
+    """
+
+    def __init__(self, limit_s: float, *, clock: Callable[[], float] = time.monotonic) -> None:
+        self.limit_s = limit_s
+        self._clock = clock
+        self._start = clock()
+        self._frozen = 0.0
+        self._paused_at: float | None = None
+        self._depth = 0
+
+    def pause(self) -> None:
+        self._depth += 1
+        if self._paused_at is None:
+            self._paused_at = self._clock()
+
+    def resume(self) -> None:
+        if self._depth == 0:
+            return
+        self._depth -= 1
+        if self._depth == 0 and self._paused_at is not None:
+            self._frozen += self._clock() - self._paused_at
+            self._paused_at = None
+
+    @property
+    def paused(self) -> bool:
+        return self._paused_at is not None
+
+    def elapsed(self) -> float:
+        frozen = self._frozen
+        if self._paused_at is not None:
+            frozen += self._clock() - self._paused_at
+        return (self._clock() - self._start) - frozen
+
+    def remaining(self) -> float:
+        return self.limit_s - self.elapsed()
+
+
+# The budget for the currently running task. Set by the run-level watchdog and
+# read by the gate so cooldown sleeps can be excluded from the task timeout.
+# Carried in a contextvar so each concurrent task sees its own budget, and so
+# the same budget object is shared with any sub-task the gate spawns (e.g. the
+# deduplicated ``search_code`` request).
+active_budget: contextvars.ContextVar[TimeBudget | None] = contextvars.ContextVar(
+    "rpnr_active_budget", default=None
 )
 
 
@@ -270,7 +332,16 @@ class GitHubRateLimitGate:
             delay = self._cooldown_until - self._clock()
             if delay <= 0:
                 return
-            await self._sleep(delay)
+            # Don't let the rate-limit backoff burn the task's timeout: pause
+            # the active budget for exactly as long as we sleep here.
+            budget = active_budget.get()
+            if budget is not None:
+                budget.pause()
+            try:
+                await self._sleep(delay)
+            finally:
+                if budget is not None:
+                    budget.resume()
 
 
 def wrap_github_tools(tools: Sequence[Any]) -> list[Any]:
@@ -318,4 +389,52 @@ def wrap_github_tools(tools: Sequence[Any]) -> list[Any]:
     return out
 
 
-__all__ = ["GitHubRateLimitGate", "wrap_github_tools"]
+async def run_with_time_budget(
+    coro_factory: Callable[[], Awaitable[Any]],
+    *,
+    limit_s: float,
+    clock: Callable[[], float] = time.monotonic,
+    poll_s: float = 1.0,
+) -> Any:
+    """Run ``coro_factory()`` under a timeout that excludes GitHub cooldowns.
+
+    Drop-in replacement for ``asyncio.wait_for(coro, timeout=limit_s)`` that
+    measures a :class:`TimeBudget` instead of raw wall clock. While the gate
+    has the budget paused (parked on a rate-limit cooldown), the timeout does
+    not advance. Raises ``asyncio.TimeoutError`` when the *active* time exceeds
+    ``limit_s``, matching ``wait_for`` so callers' ``except`` clauses are
+    unchanged.
+
+    The budget is published via the ``active_budget`` contextvar before the
+    task is spawned, so the spawned task (and any sub-tasks the gate creates)
+    inherit it.
+    """
+    budget = TimeBudget(limit_s, clock=clock)
+    token = active_budget.set(budget)
+    try:
+        task = asyncio.create_task(coro_factory())
+        while True:
+            remaining = budget.remaining()
+            if remaining <= 0 and not budget.paused:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                raise asyncio.TimeoutError
+            # When paused, ``remaining`` is frozen; poll until it resumes.
+            wait = poll_s if budget.paused else max(remaining, 0.0)
+            done, _ = await asyncio.wait({task}, timeout=max(wait, 0.05))
+            if done:
+                return task.result()
+    finally:
+        active_budget.reset(token)
+
+
+__all__ = [
+    "GitHubRateLimitGate",
+    "TimeBudget",
+    "active_budget",
+    "run_with_time_budget",
+    "wrap_github_tools",
+]

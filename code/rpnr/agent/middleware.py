@@ -16,19 +16,30 @@ async def tool_error_middleware(
     """Feed tool execution errors back to the model instead of aborting the run.
 
     ``create_agent`` only catches argument-validation errors by default and
-    re-raises every other tool failure, which kills the whole trace. MCP/GitHub
-    tools report real, actionable failures as ``ToolException`` (e.g. "File
-    already exists. You must provide the SHA"). We turn those into a
-    ``ToolMessage`` so the model can read the error, correct itself, and retry.
-    The agent's recursion limit still bounds the total number of steps.
+    re-raises every other tool failure, which kills the whole trace. Two kinds
+    of failure reach us here:
 
-    Only ``ToolException`` is caught on purpose: transient/network errors are
-    retried at the harness level and run-level timeouts must keep propagating,
-    so we do not swallow them here.
+    * Actionable tool results, surfaced as ``ToolException`` (e.g. "File
+      already exists. You must provide the SHA").
+    * Protocol/transport errors from the MCP layer, surfaced as other
+      exceptions. The common one is a GitHub 404 echoed as an ``McpError``
+      (JSON-RPC error) rather than an ``isError`` tool result — previously this
+      aborted the whole trace even though the model could simply try a
+      different path.
+
+    We turn *any* such error into a ``ToolMessage`` so the model can read it,
+    correct itself, and retry. The agent's recursion limit still bounds the
+    total number of steps.
+
+    Run-level timeouts cancel the agent task, which raises
+    ``asyncio.CancelledError`` — a ``BaseException``, not ``Exception`` — so it
+    is *not* swallowed here and keeps propagating to the run-level watchdog.
     """
     try:
         return await handler(request)
-    except ToolException as e:
+    except Exception as e:  # noqa: BLE001 - deliberately broad; see docstring
+        if not isinstance(e, ToolException):
+            e = ToolException(str(e) or type(e).__name__)
         return ToolMessage(
             content=f"Tool '{request.tool_call['name']}' failed: {e}",
             tool_call_id=request.tool_call["id"],
