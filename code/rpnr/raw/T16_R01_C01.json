@@ -23,7 +23,6 @@
     "issue_read",
     "get_file_contents",
     "get_repository_tree",
-    "search_code",
     "push_files",
     "create_or_update_file"
   ],

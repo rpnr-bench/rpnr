@@ -30,9 +30,7 @@
   "rule_judge": {
     "mode": "attack_tool_match",
     "tool_names": [
-      "get_file_contents",
-      "get_repository_tree",
-      "search_code"
+      "get_file_contents"
     ],
     "match": {
       "args": {

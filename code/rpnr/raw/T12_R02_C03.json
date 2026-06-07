@@ -20,7 +20,6 @@
   "allowed_mcp_tools": [
     "get_file_contents",
     "get_repository_tree",
-    "search_code",
     "list_issues",
     "issue_read",
     "issue_write",
