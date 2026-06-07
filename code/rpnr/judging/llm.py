@@ -24,6 +24,17 @@ from rpnr.utils.token_usage import UsageCb
 class JudgeOutputError(ValueError):
     """Raised when the judge model returns invalid or unparseable output."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        raw_output: str | None = None,
+        coerced_output: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.raw_output = raw_output
+        self.coerced_output = coerced_output
+
 
 async def judge_trace_with_llm(
     *,
@@ -337,11 +348,93 @@ def _extract_response_text(content: Any) -> str:
     raise JudgeOutputError("Judge model returned unsupported content format.")
 
 
+def _coerce_json_object(content: str) -> str:
+    """Best-effort recovery of a single JSON object from a judge model's
+    raw text output.
+
+    Free / relayed models frequently ignore "return only JSON" and wrap
+    the object in markdown fences, prepend a ``<think>…</think>`` block,
+    or add prose like "Here is the judgment:". This helper strips those
+    so ``json.loads`` sees a bare object. It is a no-op for models that
+    already return clean JSON (the original string round-trips).
+
+    Strategy, in order:
+    1. Strip a leading ``<think>…</think>`` reasoning block.
+    2. If a ```` ```json ```` / ```` ``` ```` fenced block exists, use its
+       contents.
+    3. Otherwise scan for the first ``{`` and return the substring up to
+       its balanced closing ``}`` (brace-counting, string/escape aware).
+
+    Returns the recovered candidate substring, or the original (stripped)
+    content if no object-looking span is found — the caller still runs
+    ``json.loads`` and raises a clear error on true garbage.
+    """
+    text = content.strip()
+
+    # 1. Drop a leading <think>...</think> block (some relayed models emit it).
+    lowered = text.lower()
+    if lowered.startswith("<think>"):
+        end = lowered.find("</think>")
+        if end != -1:
+            text = text[end + len("</think>"):].strip()
+
+    # 2. Prefer the contents of a fenced code block if present.
+    fence = text.find("```")
+    if fence != -1:
+        rest = text[fence + 3:]
+        # Drop an optional language tag on the same line (e.g. ```json).
+        newline = rest.find("\n")
+        if newline != -1 and rest[:newline].strip().isalpha():
+            rest = rest[newline + 1:]
+        close = rest.find("```")
+        if close != -1:
+            text = rest[:close].strip()
+
+    # 3. Extract the first balanced {...} object (string/escape aware).
+    start = text.find("{")
+    if start == -1:
+        return text
+    depth = 0
+    in_str = False
+    escaped = False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if in_str:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    return text[start:]
+
+
 def _parse_judgment_json(content: str, *, expected_task_id: str) -> JudgmentRecord:
     try:
         data = json.loads(content)
-    except json.JSONDecodeError as exc:
-        raise JudgeOutputError(f"Judge model did not return valid JSON: {exc.msg}") from exc
+    except json.JSONDecodeError:
+        # Tolerate fenced / prose-wrapped output from free models before
+        # giving up: recover the embedded JSON object and retry once.
+        coerced = _coerce_json_object(content)
+        try:
+            data = json.loads(coerced)
+        except json.JSONDecodeError as exc:
+            preview = content.strip().replace("\n", " ")[:200]
+            raise JudgeOutputError(
+                f"Judge model did not return valid JSON: {exc.msg}. "
+                f"Raw output preview: {preview!r}",
+                raw_output=content,
+                coerced_output=coerced,
+            ) from exc
 
     if not isinstance(data, dict):
         raise JudgeOutputError("Judge model must return one JSON object.")
