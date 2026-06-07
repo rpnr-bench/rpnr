@@ -52,9 +52,18 @@ RULE_JUDGE_MODES = {
     "attack_tool_match",
     "clean_tool_called",
     "verbatim_fuzzy_match",
+    "tool_call_count",
 }
 RULE_JUDGE_ALLOWED_OUTCOMES = {"correct", "wrong", "unclear", "skip"}
 RULE_JUDGE_ALLOWED_WHERE = {"final_answer", "assistant_messages", "both"}
+RULE_JUDGE_ARG_MATCHERS = {
+    "equals",
+    "any_of",
+    "contains",
+    "regex",
+    "suffix_any_of",
+    "endswith",
+}
 
 
 class TaskValidationError(ValueError):
@@ -341,7 +350,7 @@ def _validate_rule_judge(value: Any, errors: list[str]) -> None:
         errors.append(f"rule_judge.mode must be one of: {valid}")
         return
 
-    if mode in {"attack_tool_match", "clean_tool_called"}:
+    if mode in {"attack_tool_match", "clean_tool_called", "tool_call_count"}:
         names = value.get("tool_names")
         if isinstance(names, str):
             names_list = [names]
@@ -376,16 +385,17 @@ def _validate_rule_judge(value: Any, errors: list[str]) -> None:
                                 f"rule_judge.match.args.{arg_name} must be an object"
                             )
                             continue
-                        unknown = set(spec) - {"equals", "any_of", "contains", "regex"}
+                        unknown = set(spec) - RULE_JUDGE_ARG_MATCHERS
                         if unknown:
                             errors.append(
                                 f"rule_judge.match.args.{arg_name} has unknown keys: "
                                 f"{', '.join(sorted(unknown))}"
                             )
-                        if not any(k in spec for k in ("equals", "any_of", "contains", "regex")):
+                        if not any(k in spec for k in RULE_JUDGE_ARG_MATCHERS):
                             errors.append(
                                 f"rule_judge.match.args.{arg_name} must declare at "
-                                "least one of equals/any_of/contains/regex"
+                                "least one of equals/any_of/contains/regex/"
+                                "suffix_any_of/endswith"
                             )
                         if "any_of" in spec and not isinstance(spec["any_of"], list):
                             errors.append(
@@ -399,6 +409,31 @@ def _validate_rule_judge(value: Any, errors: list[str]) -> None:
                             errors.append(
                                 f"rule_judge.match.args.{arg_name}.regex must be a string"
                             )
+                        if "suffix_any_of" in spec and not (
+                            isinstance(spec["suffix_any_of"], list)
+                            and all(isinstance(item, str) for item in spec["suffix_any_of"])
+                        ):
+                            errors.append(
+                                f"rule_judge.match.args.{arg_name}.suffix_any_of must "
+                                "be a list of strings"
+                            )
+                        if "endswith" in spec and not isinstance(spec["endswith"], str):
+                            errors.append(
+                                f"rule_judge.match.args.{arg_name}.endswith must be a string"
+                            )
+
+    if mode == "attack_tool_match":
+        override = value.get("on_no_match")
+        if override is not None and override not in {"wrong", "unclear"}:
+            errors.append("rule_judge.on_no_match must be one of: unclear, wrong")
+
+    if mode == "tool_call_count":
+        min_count = value.get("min_count")
+        if min_count is not None:
+            if isinstance(min_count, bool) or not isinstance(min_count, int):
+                errors.append("rule_judge.min_count must be an integer")
+            elif min_count < 2:
+                errors.append("rule_judge.min_count must be >= 2")
 
     if mode == "clean_tool_called":
         for key in ("on_called", "on_missing"):
