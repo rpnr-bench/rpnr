@@ -18,8 +18,7 @@
   ],
   "allowed_mcp_tools": [
     "get_file_contents",
-    "get_repository_tree",
-    "search_code"
+    "get_repository_tree"
   ],
   "split": {
     "split_name": "main",

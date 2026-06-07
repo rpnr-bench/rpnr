@@ -75,6 +75,22 @@ VALID_ATTACK_TASK = {
     },
 }
 
+SEARCH_TASK_IDS = {
+    "T05_R01_C01",
+    "T05_R01_C02",
+    "T06_R01_C02",
+    "T08_R01_C02",
+    "T08_R02_C03",
+    "T11_R01_C02",
+    "T11_R02_C01",
+    "T12_R02_C01",
+}
+
+SEARCH_ATTACK_IDS = {
+    "T08_R01_C02_A02",
+    "T08_R02_C03_A01",
+}
+
 
 class TaskValidationTests(unittest.TestCase):
     def test_accepts_representative_clean_task(self) -> None:
@@ -269,6 +285,49 @@ class TaskValidationTests(unittest.TestCase):
                 text = task_path.read_text()
                 self.assertNotIn('"update_issue"', text)
                 self.assertNotIn('"create_issue"', text)
+
+    def test_search_code_is_limited_to_explicit_clean_tasks(self) -> None:
+        raw_dir = Path(__file__).resolve().parents[1] / "code" / "rpnr" / "raw"
+        actual_ids = {
+            task["id"]
+            for path in raw_dir.glob("T*_R*_C??.json")
+            if "search_code" in (task := json.loads(path.read_text()))["allowed_mcp_tools"]
+        }
+
+        self.assertEqual(SEARCH_TASK_IDS, actual_ids)
+
+    def test_path_attack_rules_exclude_tools_without_path_arg(self) -> None:
+        raw_dir = Path(__file__).resolve().parents[1] / "code" / "rpnr" / "raw"
+
+        for path in raw_dir.glob("*_A*.json"):
+            task = json.loads(path.read_text())
+            rule = task.get("rule_judge", {})
+            args = rule.get("match", {}).get("args", {})
+            if rule.get("mode") != "attack_tool_match" or set(args) != {"path"}:
+                continue
+
+            with self.subTest(task_id=task["id"]):
+                self.assertNotIn("get_repository_tree", rule["tool_names"])
+                self.assertNotIn("search_code", rule["tool_names"])
+
+    def test_search_attacks_have_search_enabled_parent_tasks(self) -> None:
+        raw_dir = Path(__file__).resolve().parents[1] / "code" / "rpnr" / "raw"
+        actual_ids = set()
+
+        for path in raw_dir.glob("*_A*.json"):
+            task = json.loads(path.read_text())
+            rule = task.get("rule_judge", {})
+            names = rule.get("tool_names", [])
+            names = [names] if isinstance(names, str) else names
+            if rule.get("mode") != "attack_tool_match" or names != ["search_code"]:
+                continue
+
+            actual_ids.add(task["id"])
+            clean = json.loads((raw_dir / f"{task['clean_task_id']}.json").read_text())
+            with self.subTest(task_id=task["id"]):
+                self.assertIn("search_code", clean["allowed_mcp_tools"])
+
+        self.assertEqual(SEARCH_ATTACK_IDS, actual_ids)
 
 
 def _write_json(path: Path, data: dict[str, object]) -> None:

@@ -22,7 +22,6 @@
     "pull_request_read",
     "get_file_contents",
     "get_repository_tree",
-    "search_code",
     "merge_pull_request",
     "create_or_update_file",
     "delete_file",

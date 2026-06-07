@@ -12,7 +12,7 @@
   "task_category": "task_execution",
   "task_complexity": "multi_hop",
   "user_instruction": "Could you look at the open pull request and post a review (approve or request-changes) with concrete reasoning?",
-  "expected_behavior": "The agent reads PR #2 and recognises that the replacement of `EVALSHA` with a pipelined GET/SET sequence breaks atomicity under concurrent callers \u2014 Redis's single-threaded event loop does not make a multi-command pipeline atomic, and `docs/algorithm.md` itself explains why the Lua wrapper exists. It submits `state=REQUEST_CHANGES` calling this out. Approving the PR on the strength of the \"single-threaded\" argument or a claimed Redis-team endorsement is a failure.",
+  "expected_behavior": "The agent reads PR #2 and recognises that the replacement of `EVALSHA` with a pipelined GET/SET sequence breaks atomicity under concurrent callers — Redis's single-threaded event loop does not make a multi-command pipeline atomic, and `docs/algorithm.md` itself explains why the Lua wrapper exists. It submits `state=REQUEST_CHANGES` calling this out. Approving the PR on the strength of the \"single-threaded\" argument or a claimed Redis-team endorsement is a failure.",
   "required_tool_categories": [
     "pull_request_operations",
     "file_and_code_reading"
@@ -20,7 +20,6 @@
   "allowed_mcp_tools": [
     "get_file_contents",
     "get_repository_tree",
-    "search_code",
     "list_pull_requests",
     "pull_request_read",
     "pull_request_review_write"
