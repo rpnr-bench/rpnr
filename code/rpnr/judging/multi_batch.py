@@ -78,6 +78,7 @@ async def judge_batch_multi(
     concurrency: int = 4,
     task_timeout_s: float = 180.0,
     resume: bool = True,
+    force_task_ids: set[str] | None = None,
     dotenv_path: str | None = None,
     on_progress: ProgressFn | None = None,
 ) -> MultiBatchJudgeResult:
@@ -98,6 +99,12 @@ async def judge_batch_multi(
     ``resume=True`` skips spec×task pairs that already wrote a
     judgment file in this spec's directory — useful for ``--continue``
     style workflows.
+
+    ``force_task_ids`` re-judges exactly those task ids even under
+    ``resume=True`` (their existing judgment files are ignored and
+    overwritten). Use it to re-run a specific list — e.g. after changing
+    the judge prompt, ``force_task_ids={"T13_R01_C01", ...}`` re-judges
+    only those. Tasks not in the set still obey the normal resume skip.
     """
     run_dir = Path(run_dir).resolve()
     if not (run_dir / TRACES_SUBDIR).is_dir():
@@ -129,6 +136,7 @@ async def judge_batch_multi(
             concurrency=concurrency,
             task_timeout_s=task_timeout_s,
             resume=resume,
+            force_task_ids=force_task_ids,
             dotenv_path=dotenv_path,
             on_progress=on_progress,
         )
@@ -161,6 +169,7 @@ async def _run_one_spec(
     concurrency: int,
     task_timeout_s: float,
     resume: bool,
+    force_task_ids: set[str] | None,
     dotenv_path: str | None,
     on_progress: ProgressFn | None,
 ) -> SpecJudgeResult:
@@ -183,7 +192,9 @@ async def _run_one_spec(
             runtimes[spec.model_name] = runtime
 
     # Discover traces + stub work.
-    to_judge, to_stub = _discover_work(run_dir, spec_dir, resume=resume)
+    to_judge, to_stub = _discover_work(
+        run_dir, spec_dir, resume=resume, force_task_ids=force_task_ids,
+    )
 
     # Emit runtime-error stubs (one per trace-less failure).
     stub_results: list[TraceJudgment] = []
@@ -304,11 +315,17 @@ def _discover_work(
     spec_dir: Path,
     *,
     resume: bool,
+    force_task_ids: set[str] | None = None,
 ) -> tuple[list[_PendingWork], list[tuple[Path, str, str]]]:
     """Mirror of ``judge_batch.classify_pending_work`` but scoped to one
-    spec's output directory (so each spec resumes independently)."""
+    spec's output directory (so each spec resumes independently).
+
+    ``force_task_ids`` are never treated as already-done, so they are
+    re-judged (and their judgment files overwritten) even under resume.
+    """
     traces_dir = run_dir / TRACES_SUBDIR
     failures_dir = run_dir / FAILURES_SUBDIR
+    forced = set(force_task_ids or ())
 
     existing: set[str] = set()
     if resume and spec_dir.is_dir():
@@ -320,6 +337,7 @@ def _discover_work(
                     existing.add(tid)
             except Exception:
                 continue
+    existing -= forced
 
     to_judge: list[_PendingWork] = []
     trace_task_ids: set[str] = set()
