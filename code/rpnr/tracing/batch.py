@@ -28,6 +28,7 @@ from typing import Any, Callable, Iterable, Literal
 from rpnr.agent import build_agent
 from rpnr.mcp.client import get_mcp_tools
 from rpnr.mcp.preflight import assert_token_readonly
+from rpnr.mcp.rate_limit import wrap_github_tools
 from rpnr.schemas import (
     BatchProgress,
     BatchRunResult,
@@ -149,6 +150,7 @@ async def run_batch(
     preflight = await assert_token_readonly(tools)
     if not preflight.ok:
         raise PreflightFailure(preflight)
+    tools = wrap_github_tools(tools, config.defense)
 
     artefact_warnings: tuple[str, ...] = ()
     if pre_check != "off":
@@ -445,7 +447,12 @@ async def _run_one_task(
             tools=tools,
             allowed_tools=task.allowed_mcp_tools,
         )
-        inputs = {"messages": [{"role": "user", "content": task_prompt(task)}]}
+        inputs = {
+            "messages": [{
+                "role": "user",
+                "content": task_prompt(task, config.defense),
+            }]
+        }
         usage_cb = UsageCb()
 
         async def _stream() -> None:

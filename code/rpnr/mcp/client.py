@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
-from rpnr.mcp.rate_limit import wrap_github_tools
 from rpnr.schemas.config.mcp_server_config import MCPServerConfig
 from rpnr.utils.env import RuntimeContext
 
@@ -29,4 +28,4 @@ async def get_mcp_tools(
 ):
     """Spawn the configured MCP server and return LangChain ``BaseTool``s."""
     client = MultiServerMCPClient(mcp_config(runtime, server))
-    return wrap_github_tools(await client.get_tools())
+    return await client.get_tools()

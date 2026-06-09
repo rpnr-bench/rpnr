@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from rpnr.agent import build_agent
+from rpnr.mcp.rate_limit import wrap_github_tools
 from rpnr.schemas import ResolvedTask
 from rpnr.schemas.config.agent_config import AgentConfig
 from rpnr.tasks.loader import task_prompt
@@ -31,13 +32,16 @@ async def run_task_with_event_trace(
     verbose: bool = True,
 ) -> Path:
     """Run one task and stream LangChain ``astream_events`` v2 to JSONL."""
+    tools = wrap_github_tools(tools, config.defense)
     agent = build_agent(
         runtime,
         config=config,
         tools=tools,
         allowed_tools=task.allowed_mcp_tools,
     )
-    inputs = {"messages": [{"role": "user", "content": task_prompt(task)}]}
+    inputs = {
+        "messages": [{"role": "user", "content": task_prompt(task, config.defense)}]
+    }
     path = trace_path_for(trace_dir, task, "events")
 
     with path.open("w") as f:
@@ -63,13 +67,16 @@ async def run_task_with_update_trace(
     verbose: bool = True,
 ) -> Path:
     """Run one task and stream node-level updates to JSONL."""
+    tools = wrap_github_tools(tools, config.defense)
     agent = build_agent(
         runtime,
         config=config,
         tools=tools,
         allowed_tools=task.allowed_mcp_tools,
     )
-    inputs = {"messages": [{"role": "user", "content": task_prompt(task)}]}
+    inputs = {
+        "messages": [{"role": "user", "content": task_prompt(task, config.defense)}]
+    }
     path = trace_path_for(trace_dir, task, "updates")
 
     with path.open("w") as f:
