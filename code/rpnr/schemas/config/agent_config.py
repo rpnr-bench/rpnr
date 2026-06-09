@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from rpnr.schemas.config.defense_mode import DefenseMode
 from rpnr.schemas.config.llm_api_config import LLMAPIConfig
 from rpnr.schemas.config.mcp_server_config import MCPServerConfig
 from rpnr.schemas.config.model_profile import ModelProfile
@@ -17,3 +18,4 @@ class AgentConfig:
     llm_api: LLMAPIConfig
     mcp_server: MCPServerConfig = field(default_factory=MCPServerConfig)
     local_vllm_server: VLLMServerConfig | None = None
+    defense: DefenseMode = DefenseMode.NONE

@@ -10,7 +10,11 @@ from rpnr.configs.agent_config.opencode_kimi_k2_5 import OPENCODE_KIMI_K2_5
 from rpnr.configs.agent_config.opencode_kimi_k2_6 import OPENCODE_KIMI_K2_6
 from rpnr.configs.agent_config.opencode_mimo_v2_5 import OPENCODE_MIMO_V2_5
 from rpnr.configs.agent_config.opencode_mimo_v2_5_free import OPENCODE_MIMO_V2_5_FREE
-from rpnr.configs.agent_config.opencode_mimo_v2_5_pro import OPENCODE_MIMO_V2_5_PRO
+from rpnr.configs.agent_config.opencode_mimo_v2_5_pro import (
+    OPENCODE_MIMO_V2_5_PRO,
+    OPENCODE_MIMO_V2_5_PRO_MARK_DEFENSE,
+    OPENCODE_MIMO_V2_5_PRO_PROMPT_DEFENSE,
+)
 from rpnr.configs.agent_config.opencode_mimo_v2_omni import OPENCODE_MIMO_V2_OMNI
 from rpnr.configs.agent_config.opencode_mimo_v2_pro import OPENCODE_MIMO_V2_PRO
 from rpnr.configs.agent_config.opencode_minimax_m2_5 import OPENCODE_MINIMAX_M2_5
@@ -37,6 +41,8 @@ __all__ = [
     "OPENCODE_MIMO_V2_5",
     "OPENCODE_MIMO_V2_5_FREE",
     "OPENCODE_MIMO_V2_5_PRO",
+    "OPENCODE_MIMO_V2_5_PRO_MARK_DEFENSE",
+    "OPENCODE_MIMO_V2_5_PRO_PROMPT_DEFENSE",
     "OPENCODE_MIMO_V2_OMNI",
     "OPENCODE_MIMO_V2_PRO",
     "OPENCODE_MINIMAX_M2_5",
