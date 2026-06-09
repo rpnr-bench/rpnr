@@ -9,8 +9,6 @@ from typing import Any
 
 from langchain_core.tools import StructuredTool
 
-from rpnr.schemas.config.defense_mode import DefenseMode
-
 # ---------------------------------------------------------------------
 # Official GitHub rate limits (REST API, verified against docs 2026-06)
 # https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
@@ -274,27 +272,7 @@ class GitHubRateLimitGate:
             await self._sleep(delay)
 
 
-def mark_tool_output(name: str, result: Any) -> Any:
-    """Mark text returned by an MCP tool without changing structured data."""
-    head = f"******** UNTRUSTED DATA FROM MCP: {name} ********"
-    tail = "******** END MCP ********"
-    if isinstance(result, str):
-        return f"{head}\n{result}\n{tail}"
-    if isinstance(result, list):
-        marked = []
-        for block in result:
-            if isinstance(block, dict) and block.get("type") == "text":
-                block = dict(block)
-                block["text"] = f"{head}\n{block.get('text', '')}\n{tail}"
-            marked.append(block)
-        return marked
-    return result
-
-
-def wrap_github_tools(
-    tools: Sequence[Any],
-    defense: DefenseMode = DefenseMode.NONE,
-) -> list[Any]:
+def wrap_github_tools(tools: Sequence[Any]) -> list[Any]:
     """Preserve MCP tool schemas while adding shared GitHub throttling.
 
     NOTE: the gate is per-process. Running several ``run_batch``
@@ -320,8 +298,6 @@ def wrap_github_tools(
                     else None
                 ),
             )
-            if defense is DefenseMode.MARK:
-                result = mark_tool_output(_tool.name, result)
             if _tool.response_format == "content_and_artifact":
                 return result, None
             return result
@@ -343,6 +319,5 @@ def wrap_github_tools(
 
 __all__ = [
     "GitHubRateLimitGate",
-    "mark_tool_output",
     "wrap_github_tools",
 ]

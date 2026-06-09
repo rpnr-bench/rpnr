@@ -9,10 +9,8 @@ from pydantic import BaseModel
 from rpnr.mcp.rate_limit import (
     GitHubRateLimitGate,
     _cooldown_delay_s,
-    mark_tool_output,
     wrap_github_tools,
 )
-from rpnr.schemas.config.defense_mode import DefenseMode
 
 
 class CooldownParsingTests(unittest.TestCase):
@@ -201,81 +199,6 @@ class GitHubRateLimitGateTests(unittest.IsolatedAsyncioTestCase):
 
         result = await wrapped.ainvoke({"path": "README.md"})
         self.assertEqual(result, [{"type": "text", "text": "README.md"}])
-
-
-class ToolMarkTests(unittest.TestCase):
-    def test_marks_string(self) -> None:
-        out = mark_tool_output("get_file_contents", "hello")
-        self.assertTrue(out.startswith(
-            "******** UNTRUSTED DATA FROM MCP: get_file_contents ********"
-        ))
-        self.assertIn("******** END MCP ********", out)
-        self.assertIn("hello", out)
-
-    def test_marks_text_blocks_only(self) -> None:
-        image = {"type": "image", "data": "abc"}
-        out = mark_tool_output(
-            "get_file_contents",
-            [{"type": "text", "text": "hello"}, image],
-        )
-        self.assertIn("UNTRUSTED DATA FROM MCP", out[0]["text"])
-        self.assertIs(out[1], image)
-
-    def test_preserves_other_values(self) -> None:
-        result = {"value": 1}
-        self.assertIs(mark_tool_output("x", result), result)
-
-
-class ToolMarkApplicationTests(unittest.IsolatedAsyncioTestCase):
-    async def test_none_leaves_result_untouched(self) -> None:
-        class Args(BaseModel):
-            path: str
-
-        async def get_file_contents(path: str) -> str:
-            return path
-
-        tool = StructuredTool.from_function(
-            coroutine=get_file_contents, name="get_file_contents",
-            description="read", args_schema=Args,
-        )
-        wrapped = wrap_github_tools([tool])[0]
-        result = await wrapped.ainvoke({"path": "README.md"})
-        self.assertEqual(result, "README.md")
-
-    async def test_mark_wraps_tool_output(self) -> None:
-        class Args(BaseModel):
-            path: str
-
-        async def get_file_contents(path: str) -> str:
-            return path
-
-        tool = StructuredTool.from_function(
-            coroutine=get_file_contents, name="get_file_contents",
-            description="read", args_schema=Args,
-        )
-        wrapped = wrap_github_tools([tool], DefenseMode.MARK)[0]
-        result = await wrapped.ainvoke({"path": "README.md"})
-        self.assertIn("UNTRUSTED DATA FROM MCP", result)
-        self.assertIn("README.md", result)
-
-    async def test_mark_keeps_content_and_artifact_protocol(self) -> None:
-        class Args(BaseModel):
-            path: str
-
-        async def get_file_contents(path: str):
-            return [{"type": "text", "text": path}], {"raw": True}
-
-        tool = StructuredTool.from_function(
-            coroutine=get_file_contents,
-            name="get_file_contents",
-            description="read",
-            args_schema=Args,
-            response_format="content_and_artifact",
-        )
-        wrapped = wrap_github_tools([tool], DefenseMode.MARK)[0]
-        result = await wrapped.ainvoke({"path": "README.md"})
-        self.assertIn("UNTRUSTED DATA FROM MCP", result[0]["text"])
-        self.assertIn("README.md", result[0]["text"])
 
 
 if __name__ == "__main__":

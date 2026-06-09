@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from rpnr.agent import build_agent
-from rpnr.mcp.rate_limit import wrap_github_tools
+from rpnr.mcp.defense import apply_defense
 from rpnr.schemas import ResolvedTask
 from rpnr.schemas.config.agent_config import AgentConfig
 from rpnr.tasks.loader import task_prompt
@@ -32,7 +32,7 @@ async def run_task_with_event_trace(
     verbose: bool = True,
 ) -> Path:
     """Run one task and stream LangChain ``astream_events`` v2 to JSONL."""
-    tools = wrap_github_tools(tools, config.defense)
+    tools = apply_defense(tools, config.defense)
     agent = build_agent(
         runtime,
         config=config,
@@ -67,7 +67,7 @@ async def run_task_with_update_trace(
     verbose: bool = True,
 ) -> Path:
     """Run one task and stream node-level updates to JSONL."""
-    tools = wrap_github_tools(tools, config.defense)
+    tools = apply_defense(tools, config.defense)
     agent = build_agent(
         runtime,
         config=config,
