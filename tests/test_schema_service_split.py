@@ -127,6 +127,15 @@ class RunHeaderServiceTests(unittest.TestCase):
         self.assertEqual("run_header", header.kind)
         self.assertEqual("T01", header.task_id)
 
+    def test_run_header_defaults_to_no_defense(self) -> None:
+        ts = datetime(2026, 5, 24, 12, 0, 0, tzinfo=timezone.utc)
+        header = make_run_header(
+            ts=ts, run_id="RID", config_name="CFG", task_id="T01",
+            task_type="clean", eval_repo_git_sha="abc", dataset_version="v1",
+            repo_slug="rpnr-bench/T01",
+        )
+        self.assertEqual(DefenseMode.NONE, header.defense)
+
     def test_run_header_to_jsonable_is_round_trip_safe(self) -> None:
         ts = datetime(2026, 5, 24, 12, 0, 0, tzinfo=timezone.utc)
         header = make_run_header(

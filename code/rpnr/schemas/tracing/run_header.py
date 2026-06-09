@@ -20,7 +20,7 @@ class RunHeader:
     config_name: str
     task_id: str
     task_type: str | None
-    defense: DefenseMode
+    defense: DefenseMode = DefenseMode.NONE
     eval_repo_git_sha: str
     dataset_version: str
     repo_slug: str

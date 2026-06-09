@@ -34,10 +34,10 @@ def make_run_header(
     config_name: str,
     task_id: str,
     task_type: str | None,
-    defense: DefenseMode,
     eval_repo_git_sha: str,
     dataset_version: str,
     repo_slug: str,
+    defense: DefenseMode = DefenseMode.NONE,
 ) -> RunHeader:
     """Build a ``RunHeader`` with ``kind="run_header"``."""
     return RunHeader(
