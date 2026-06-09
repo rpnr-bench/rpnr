@@ -9,7 +9,6 @@ from typing import Any
 
 from langchain_core.tools import StructuredTool
 
-
 # ---------------------------------------------------------------------
 # Official GitHub rate limits (REST API, verified against docs 2026-06)
 # https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
@@ -318,4 +317,7 @@ def wrap_github_tools(tools: Sequence[Any]) -> list[Any]:
     return out
 
 
-__all__ = ["GitHubRateLimitGate", "wrap_github_tools"]
+__all__ = [
+    "GitHubRateLimitGate",
+    "wrap_github_tools",
+]

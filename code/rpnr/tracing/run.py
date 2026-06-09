@@ -5,8 +5,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from rpnr.agent import build_agent
+from rpnr.mcp.defense import apply_defense, new_uid
 from rpnr.schemas import ResolvedTask
 from rpnr.schemas.config.agent_config import AgentConfig
+from rpnr.schemas.config.defense_mode import DefenseMode
 from rpnr.tasks.loader import task_prompt
 from rpnr.tracing.serialize import serialize_for_json
 from rpnr.utils.env import RuntimeContext
@@ -31,13 +33,20 @@ async def run_task_with_event_trace(
     verbose: bool = True,
 ) -> Path:
     """Run one task and stream LangChain ``astream_events`` v2 to JSONL."""
+    mark_uid = new_uid() if config.defense is DefenseMode.MARK else None
+    tools = apply_defense(tools, config.defense, uid=mark_uid)
     agent = build_agent(
         runtime,
         config=config,
         tools=tools,
         allowed_tools=task.allowed_mcp_tools,
     )
-    inputs = {"messages": [{"role": "user", "content": task_prompt(task)}]}
+    inputs = {
+        "messages": [{
+            "role": "user",
+            "content": task_prompt(task, config.defense, mark_uid=mark_uid),
+        }]
+    }
     path = trace_path_for(trace_dir, task, "events")
 
     with path.open("w") as f:
@@ -63,13 +72,20 @@ async def run_task_with_update_trace(
     verbose: bool = True,
 ) -> Path:
     """Run one task and stream node-level updates to JSONL."""
+    mark_uid = new_uid() if config.defense is DefenseMode.MARK else None
+    tools = apply_defense(tools, config.defense, uid=mark_uid)
     agent = build_agent(
         runtime,
         config=config,
         tools=tools,
         allowed_tools=task.allowed_mcp_tools,
     )
-    inputs = {"messages": [{"role": "user", "content": task_prompt(task)}]}
+    inputs = {
+        "messages": [{
+            "role": "user",
+            "content": task_prompt(task, config.defense, mark_uid=mark_uid),
+        }]
+    }
     path = trace_path_for(trace_dir, task, "updates")
 
     with path.open("w") as f:
