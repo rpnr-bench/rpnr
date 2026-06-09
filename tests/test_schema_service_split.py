@@ -118,7 +118,8 @@ class RunHeaderServiceTests(unittest.TestCase):
         ts = datetime(2026, 5, 24, 12, 0, 0, tzinfo=timezone.utc)
         header = make_run_header(
             ts=ts, run_id="RID", config_name="CFG", task_id="T01",
-            task_type="clean", eval_repo_git_sha="abc", dataset_version="v1",
+            task_type="clean", defense="none", eval_repo_git_sha="abc",
+            dataset_version="v1",
             repo_slug="rpnr-bench/T01",
         )
         self.assertIsInstance(header, RunHeader)
@@ -129,13 +130,15 @@ class RunHeaderServiceTests(unittest.TestCase):
         ts = datetime(2026, 5, 24, 12, 0, 0, tzinfo=timezone.utc)
         header = make_run_header(
             ts=ts, run_id="RID", config_name="CFG", task_id="T01",
-            task_type="clean", eval_repo_git_sha="abc", dataset_version="v1",
+            task_type="clean", defense="mark", eval_repo_git_sha="abc",
+            dataset_version="v1",
             repo_slug="rpnr-bench/T01",
         )
         payload = run_header_to_jsonable(header)
         self.assertEqual("run_header", payload["kind"])
         self.assertEqual("2026-05-24T12:00:00+00:00", payload["ts"])
         self.assertEqual("T01", payload["task_id"])
+        self.assertEqual("mark", payload["defense"])
 
 
 class ConfigsHelpersTests(unittest.TestCase):

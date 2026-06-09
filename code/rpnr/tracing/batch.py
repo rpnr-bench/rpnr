@@ -273,6 +273,7 @@ async def run_batch(
         task_timeout_s=task_timeout_s,
         pre_check=pre_check,
         quiet_mcp=quiet_mcp,
+        defense=config.defense.value,
         artefact_warnings=artefact_warnings,
         extra=extra_metadata,
     )
@@ -303,6 +304,7 @@ def _write_run_json(
     task_timeout_s: float,
     pre_check: PreCheckMode,
     quiet_mcp: bool,
+    defense: str,
     artefact_warnings: tuple[str, ...],
     extra: dict[str, Any] | None,
 ) -> Path:
@@ -329,6 +331,7 @@ def _write_run_json(
         "task_timeout_s": task_timeout_s,
         "pre_check": pre_check,
         "quiet_mcp": quiet_mcp,
+        "defense": defense,
         "task_count": len(tasks),
         "dataset_versions": {t.id: t.repository.version for t in tasks},
         "results": by_status,
@@ -434,6 +437,7 @@ async def _run_one_task(
         config_name=config_name,
         task_id=task.id,
         task_type=task.type.value,
+        defense=config.defense.value,
         eval_repo_git_sha=eval_repo_sha,
         dataset_version=task.repository.version,
         repo_slug=f"{task.repository.org_name}/{task.repository.repo_name}",

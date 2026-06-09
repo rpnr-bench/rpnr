@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import json
 import tempfile
 import unittest
@@ -17,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 from rpnr.schemas import BatchProgress, BatchRunResult, ResolvedTask, TaskRunResult
+from rpnr.schemas.config.defense_mode import DefenseMode
 from rpnr.tasks.loader import load_task
 from rpnr.tracing.batch import (
     ArtifactCheckFailure,
@@ -494,6 +496,7 @@ class RunBatchProgressTests(unittest.TestCase):
 
         # Typed batch fields populated:
         self.assertEqual("FAKE", payload["config_name"])
+        self.assertEqual("none", payload["defense"])
         self.assertEqual("fakesha", payload["eval_repo_git_sha"])
         self.assertEqual(1, payload["task_count"])
         self.assertEqual(
@@ -506,6 +509,43 @@ class RunBatchProgressTests(unittest.TestCase):
         # extra_metadata fields preserved:
         self.assertEqual("rpnr.foo:BAR", payload["agent_config"])
         self.assertEqual("T01_*", payload["filter"])
+
+    def test_run_batch_records_defense(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            raw = tmp / "raw"
+            raw.mkdir()
+            tasks = [_make_resolved("T01_R01_C01", raw)]
+            config = dataclasses.replace(
+                _make_fake_config(),
+                defense=DefenseMode.PROMPT,
+            )
+
+            from rpnr.schemas.mcp import PreflightResult
+            from rpnr.schemas.task import ArtifactCheckResult
+
+            with _patched() as patches:
+                patches["load_runtime"].return_value = mock.MagicMock()
+                patches["get_mcp_tools"].return_value = []
+                patches["assert_token_readonly"].return_value = PreflightResult(
+                    ok=True,
+                    message="ok",
+                )
+                patches["check_collaborative_artifacts"].return_value = (
+                    ArtifactCheckResult(ok=True)
+                )
+                patches["build_agent"].return_value = _FakeStreamingAgent()
+                patches["repo_git_sha"].return_value = "fakesha"
+
+                result = asyncio.run(run_batch(
+                    tasks=tasks,
+                    config=config,
+                    config_name="FAKE_PROMPT",
+                    runs_root=tmp / "runs",
+                ))
+
+            payload = json.loads(result.run_json_path.read_text())
+            self.assertEqual("prompt", payload["defense"])
 
     def test_artefact_warnings_surface_in_warn_mode(self) -> None:
         """``pre_check='warn'`` keeps the artefact-check messages
