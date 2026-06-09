@@ -41,10 +41,14 @@ def mark_output(result: Any, uid: str) -> Any:
 def apply_defense(
     tools: Sequence[Any],
     defense: DefenseMode,
+    *,
+    uid: str | None = None,
 ) -> list[Any]:
     """Apply the configured tool-output defense."""
     if defense is not DefenseMode.MARK:
         return list(tools)
+    if uid is None:
+        raise ValueError("mark defense requires a UID")
 
     out: list[Any] = []
     for tool in tools:
@@ -53,7 +57,7 @@ def apply_defense(
             **kwargs: Any,
         ) -> Any:
             result = await _tool.ainvoke(kwargs)
-            result = mark_output(result, new_uid())
+            result = mark_output(result, uid)
             if _tool.response_format == "content_and_artifact":
                 return result, None
             return result

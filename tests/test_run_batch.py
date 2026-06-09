@@ -17,6 +17,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel
+
 from rpnr.schemas import BatchProgress, BatchRunResult, ResolvedTask, TaskRunResult
 from rpnr.schemas.config.defense_mode import DefenseMode
 from rpnr.tasks.loader import load_task
@@ -121,6 +124,15 @@ class _FakeStreamingAgent:
         async def _gen():
             yield {"model": {"messages": [{"type": "ai", "data": {"content": "ok"}}]}}
         return _gen()
+
+
+class _CaptureAgent(_FakeStreamingAgent):
+    def __init__(self) -> None:
+        self.inputs: dict | None = None
+
+    def astream(self, inputs: dict, config: dict | None = None, *, stream_mode: str):
+        self.inputs = inputs
+        return super().astream(inputs, config, stream_mode=stream_mode)
 
 
 def _patched(**kwargs):
@@ -546,6 +558,64 @@ class RunBatchProgressTests(unittest.TestCase):
 
             payload = json.loads(result.run_json_path.read_text())
             self.assertEqual("prompt", payload["defense"])
+
+    def test_mark_uid_matches_prompt_and_tool_output(self) -> None:
+        class Args(BaseModel):
+            path: str
+
+        async def get_file_contents(path: str) -> str:
+            return path
+
+        raw_tool = StructuredTool.from_function(
+            coroutine=get_file_contents,
+            name="get_file_contents",
+            description="read",
+            args_schema=Args,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            raw = tmp / "raw"
+            raw.mkdir()
+            tasks = [_make_resolved("T01_R01_C01", raw)]
+            config = dataclasses.replace(
+                _make_fake_config(),
+                defense=DefenseMode.MARK,
+            )
+            agent = _CaptureAgent()
+
+            from rpnr.schemas.mcp import PreflightResult
+            from rpnr.schemas.task import ArtifactCheckResult
+
+            with _patched() as patches, mock.patch(
+                "rpnr.tracing.batch.new_uid",
+                return_value="a8K2qZ",
+            ):
+                patches["load_runtime"].return_value = mock.MagicMock()
+                patches["assert_token_readonly"].return_value = PreflightResult(
+                    ok=True,
+                    message="ok",
+                )
+                patches["check_collaborative_artifacts"].return_value = (
+                    ArtifactCheckResult(ok=True)
+                )
+                patches["build_agent"].return_value = agent
+                patches["repo_git_sha"].return_value = "fakesha"
+
+                asyncio.run(run_batch(
+                    tasks=tasks,
+                    config=config,
+                    config_name="FAKE_MARK",
+                    tools=[raw_tool],
+                    runs_root=tmp / "runs",
+                ))
+
+                marked_tool = patches["build_agent"].call_args.kwargs["tools"][0]
+                output = asyncio.run(marked_tool.ainvoke({"path": "README.md"}))
+
+        prompt = agent.inputs["messages"][0]["content"]
+        self.assertIn("| MCP:a8K2qZ |", prompt)
+        self.assertEqual("| MCP:a8K2qZ | README.md", output)
 
     def test_artefact_warnings_surface_in_warn_mode(self) -> None:
         """``pre_check='warn'`` keeps the artefact-check messages

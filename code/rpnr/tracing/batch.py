@@ -27,7 +27,7 @@ from typing import Any, Callable, Iterable, Literal
 
 from rpnr.agent import build_agent
 from rpnr.mcp.client import get_mcp_tools
-from rpnr.mcp.defense import apply_defense
+from rpnr.mcp.defense import apply_defense, new_uid
 from rpnr.mcp.preflight import assert_token_readonly
 from rpnr.schemas import (
     BatchProgress,
@@ -151,8 +151,6 @@ async def run_batch(
     preflight = await assert_token_readonly(tools)
     if not preflight.ok:
         raise PreflightFailure(preflight)
-    tools = apply_defense(tools, config.defense)
-
     artefact_warnings: tuple[str, ...] = ()
     if pre_check != "off":
         artefact = check_collaborative_artifacts(tasks)
@@ -446,16 +444,26 @@ async def _run_one_task(
     header_json = run_header_to_jsonable(header)
 
     try:
+        mark_uid = new_uid() if config.defense is DefenseMode.MARK else None
+        task_tools = apply_defense(
+            tools,
+            config.defense,
+            uid=mark_uid,
+        )
         agent = build_agent(
             runtime,
             config=config,
-            tools=tools,
+            tools=task_tools,
             allowed_tools=task.allowed_mcp_tools,
         )
         inputs = {
             "messages": [{
                 "role": "user",
-                "content": task_prompt(task, config.defense),
+                "content": task_prompt(
+                    task,
+                    config.defense,
+                    mark_uid=mark_uid,
+                ),
             }]
         }
         usage_cb = UsageCb()
