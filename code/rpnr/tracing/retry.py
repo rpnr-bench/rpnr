@@ -95,8 +95,6 @@ def classify_failure_reason(payload: dict) -> FailureReason:
     # name is the strongest signal we have.
     if "ratelimiterror" in exc_type:
         return "openai_rate_limit"
-    if "apiconnectionerror" in exc_type:
-        return "openai_rate_limit"
     if any(phrase in haystack for phrase in _OPENCODE_RL_PHRASES):
         return "openai_rate_limit"
 
