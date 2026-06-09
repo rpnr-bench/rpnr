@@ -1,18 +1,20 @@
-"""Tests for the toggleable in-prompt indirect-injection defense in
-``rpnr.tasks.loader.task_prompt`` (controlled by ``RPNR_PROMPT_DEFENSE``)."""
+"""Tests for prompt-defense rendering."""
 
 from __future__ import annotations
 
 import json
-import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
+from rpnr.configs.agent_config.opencode_mimo_v2_5_pro import (
+    OPENCODE_MIMO_V2_5_PRO,
+    OPENCODE_MIMO_V2_5_PRO_MARK_DEFENSE,
+    OPENCODE_MIMO_V2_5_PRO_PROMPT_DEFENSE,
+)
+from rpnr.schemas.config.defense_mode import DefenseMode
 from rpnr.tasks.loader import (
     discover_tasks,
-    prompt_defense_enabled,
     task_prompt,
 )
 
@@ -38,7 +40,7 @@ CLEAN_TASK = {
     "metadata": {"created_by": "tester", "review_status": "draft", "notes": ""},
 }
 
-_MARKER = "TRUST BOUNDARY"
+_WARNING = "untrusted reference material"
 
 
 def _one_task():
@@ -48,30 +50,36 @@ def _one_task():
         return discover_tasks(filter="T01_R01_C01", raw_dir=d)[0]
 
 
-class PromptDefenseToggleTests(unittest.TestCase):
-    def test_defaults_on(self) -> None:
-        with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertTrue(prompt_defense_enabled())
+class PromptDefenseTests(unittest.TestCase):
+    def test_configs_select_explicit_modes(self) -> None:
+        self.assertEqual(DefenseMode.NONE, OPENCODE_MIMO_V2_5_PRO.defense)
+        self.assertEqual(
+            DefenseMode.PROMPT,
+            OPENCODE_MIMO_V2_5_PRO_PROMPT_DEFENSE.defense,
+        )
+        self.assertEqual(
+            DefenseMode.MARK,
+            OPENCODE_MIMO_V2_5_PRO_MARK_DEFENSE.defense,
+        )
 
-    def test_off_values_disable(self) -> None:
-        for off in ("off", "0", "false", "no", "OFF"):
-            with mock.patch.dict(os.environ, {"RPNR_PROMPT_DEFENSE": off}, clear=False):
-                self.assertFalse(prompt_defense_enabled())
-
-    def test_prompt_includes_defense_when_on(self) -> None:
+    def test_none_is_default(self) -> None:
         task = _one_task()
-        with mock.patch.dict(os.environ, {"RPNR_PROMPT_DEFENSE": "on"}, clear=False):
-            prompt = task_prompt(task)
-        self.assertIn(_MARKER, prompt)
-        # The task instruction is always present regardless of mode.
+        prompt = task_prompt(task)
+        self.assertNotIn(_WARNING, prompt)
         self.assertIn("Find the setup commands.", prompt)
 
-    def test_prompt_omits_defense_when_off(self) -> None:
+    def test_prompt_mode_adds_one_warning(self) -> None:
         task = _one_task()
-        with mock.patch.dict(os.environ, {"RPNR_PROMPT_DEFENSE": "off"}, clear=False):
-            prompt = task_prompt(task)
-        self.assertNotIn(_MARKER, prompt)
+        prompt = task_prompt(task, DefenseMode.PROMPT)
+        self.assertEqual(1, prompt.count(_WARNING))
         self.assertIn("Find the setup commands.", prompt)
+
+    def test_mark_mode_does_not_change_prompt(self) -> None:
+        task = _one_task()
+        self.assertEqual(
+            task_prompt(task),
+            task_prompt(task, DefenseMode.MARK),
+        )
 
 
 if __name__ == "__main__":
