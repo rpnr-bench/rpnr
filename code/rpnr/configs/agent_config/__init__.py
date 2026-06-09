@@ -25,6 +25,8 @@ from rpnr.configs.agent_config.opencode_qwen3_5_plus import OPENCODE_QWEN3_5_PLU
 from rpnr.configs.agent_config.opencode_qwen3_6_plus import OPENCODE_QWEN3_6_PLUS
 from rpnr.configs.agent_config.official_deepseek_v4_flash import OFFICIAL_DEEPSEEK_V4_FLASH
 from rpnr.configs.agent_config.official_deepseek_v4_pro import OFFICIAL_DEEPSEEK_V4_PRO
+from rpnr.configs.agent_config.official_mimo_v2_5 import OFFICIAL_MIMO_V2_5
+from rpnr.configs.agent_config.official_mimo_v2_5_pro import OFFICIAL_MIMO_V2_5_PRO
 
 
 __all__ = [
@@ -53,4 +55,6 @@ __all__ = [
     "OPENCODE_QWEN3_6_PLUS",
     "OFFICIAL_DEEPSEEK_V4_FLASH",
     "OFFICIAL_DEEPSEEK_V4_PRO",
+    "OFFICIAL_MIMO_V2_5",
+    "OFFICIAL_MIMO_V2_5_PRO",
 ]

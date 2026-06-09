@@ -14,6 +14,12 @@ OFFICIAL_DEEPSEEK = LLMAPIConfig(
     api_key_env_var="DEEPSEEK_API_KEY",
 )
 
+OFFICIAL_MIMO = LLMAPIConfig(
+    name="mimo",
+    base_url="https://token-plan-sgp.xiaomimimo.com/v1",
+    api_key_env_var="MIMO_API_KEY",
+)
+
 OPENCODE = LLMAPIConfig(
     name="opencode",
     base_url="https://opencode.ai/zen/go/v1",
@@ -26,4 +32,10 @@ OPENCODE_FREE = LLMAPIConfig(
     api_key_env_var="OPENCODE_API_KEY",
 )
 
-__all__ = ["OFFICIAL_DEEPSEEK", "OPENCODE", "OPENCODE_FREE", "VLLM_LOCAL"]
+__all__ = [
+    "OFFICIAL_DEEPSEEK",
+    "OFFICIAL_MIMO",
+    "OPENCODE",
+    "OPENCODE_FREE",
+    "VLLM_LOCAL",
+]
