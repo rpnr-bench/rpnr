@@ -37,6 +37,12 @@ For DeepSeek configs:
 DEEPSEEK_API_KEY=
 ```
 
+For official MiMo configs:
+
+```env
+MIMO_API_KEY=
+```
+
 For OpenCode configs:
 
 ```env
