@@ -7,6 +7,7 @@ from typing import Any
 from langchain_core.messages import BaseMessage, message_to_dict
 
 from rpnr.schemas import RunHeader
+from rpnr.schemas.config.defense_mode import DefenseMode
 
 
 def serialize_for_json(value: Any) -> Any:
@@ -33,7 +34,7 @@ def make_run_header(
     config_name: str,
     task_id: str,
     task_type: str | None,
-    defense: str,
+    defense: DefenseMode,
     eval_repo_git_sha: str,
     dataset_version: str,
     repo_slug: str,
@@ -62,7 +63,7 @@ def run_header_to_jsonable(header: RunHeader) -> dict[str, object]:
         "config_name": header.config_name,
         "task_id": header.task_id,
         "task_type": header.task_type,
-        "defense": header.defense,
+        "defense": header.defense.value,
         "eval_repo_git_sha": header.eval_repo_git_sha,
         "dataset_version": header.dataset_version,
         "repo_slug": header.repo_slug,

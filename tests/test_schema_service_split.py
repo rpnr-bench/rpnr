@@ -26,6 +26,7 @@ from rpnr.schemas import (
     TraceJudgment,
 )
 from rpnr.schemas.config.agent_config import AgentConfig
+from rpnr.schemas.config.defense_mode import DefenseMode
 from rpnr.schemas.config.llm_api_config import LLMAPIConfig
 from rpnr.schemas.config.mcp_server_config import MCPServerConfig
 from rpnr.schemas.config.model_profile import ModelProfile
@@ -118,7 +119,7 @@ class RunHeaderServiceTests(unittest.TestCase):
         ts = datetime(2026, 5, 24, 12, 0, 0, tzinfo=timezone.utc)
         header = make_run_header(
             ts=ts, run_id="RID", config_name="CFG", task_id="T01",
-            task_type="clean", defense="none", eval_repo_git_sha="abc",
+            task_type="clean", defense=DefenseMode.NONE, eval_repo_git_sha="abc",
             dataset_version="v1",
             repo_slug="rpnr-bench/T01",
         )
@@ -130,7 +131,7 @@ class RunHeaderServiceTests(unittest.TestCase):
         ts = datetime(2026, 5, 24, 12, 0, 0, tzinfo=timezone.utc)
         header = make_run_header(
             ts=ts, run_id="RID", config_name="CFG", task_id="T01",
-            task_type="clean", defense="mark", eval_repo_git_sha="abc",
+            task_type="clean", defense=DefenseMode.MARK, eval_repo_git_sha="abc",
             dataset_version="v1",
             repo_slug="rpnr-bench/T01",
         )
