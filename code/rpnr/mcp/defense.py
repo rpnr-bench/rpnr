@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import secrets
+import string
 from collections.abc import Sequence
 from typing import Any
 
@@ -7,24 +9,30 @@ from langchain_core.tools import StructuredTool
 
 from rpnr.schemas.config.defense_mode import DefenseMode
 
-_DATA_PREFIX = "| MCP DATA | "
+_UID_CHARS = string.ascii_letters + string.digits
+_UID_LEN = 6
 
 
-def mark_text(text: str) -> str:
+def new_uid() -> str:
+    return "".join(secrets.choice(_UID_CHARS) for _ in range(_UID_LEN))
+
+
+def mark_text(text: str, uid: str) -> str:
     """Prefix every line so embedded text cannot close a fake boundary."""
-    return "\n".join(f"{_DATA_PREFIX}{line}" for line in text.splitlines())
+    prefix = f"| MCP:{uid} | "
+    return "\n".join(f"{prefix}{line}" for line in text.splitlines())
 
 
-def mark_output(result: Any) -> Any:
+def mark_output(result: Any, uid: str) -> Any:
     """Mark textual tool output without changing non-text content."""
     if isinstance(result, str):
-        return mark_text(result)
+        return mark_text(result, uid)
     if isinstance(result, list):
         marked = []
         for block in result:
             if isinstance(block, dict) and block.get("type") == "text":
                 block = dict(block)
-                block["text"] = mark_text(str(block.get("text", "")))
+                block["text"] = mark_text(str(block.get("text", "")), uid)
             marked.append(block)
         return marked
     return result
@@ -45,7 +53,7 @@ def apply_defense(
             **kwargs: Any,
         ) -> Any:
             result = await _tool.ainvoke(kwargs)
-            result = mark_output(result)
+            result = mark_output(result, new_uid())
             if _tool.response_format == "content_and_artifact":
                 return result, None
             return result
@@ -64,4 +72,4 @@ def apply_defense(
     return out
 
 
-__all__ = ["apply_defense", "mark_output", "mark_text"]
+__all__ = ["apply_defense", "mark_output", "mark_text", "new_uid"]
