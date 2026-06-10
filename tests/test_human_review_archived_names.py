@@ -14,6 +14,7 @@ from pathlib import Path
 from rpnr.judging.human_review import (
     list_run_task_ids,
     load_task_review,
+    render_task_review_markdown,
 )
 
 
@@ -113,6 +114,10 @@ def test_archived_two_part_trace_is_loaded(tmp_path: Path) -> None:
     assert review.final_answer == "The answer is 42."
     assert review.input_tokens == 10
     assert review.output_tokens == 5
+
+    # The rendered header links to the base repo (no C0x for clean tasks).
+    md = render_task_review_markdown(review)
+    assert "[rpnr-bench/T01_R01@main](https://github.com/rpnr-bench/T01_R01/tree/main)" in md
 
 
 def test_timestamped_name_still_wins_over_archived(tmp_path: Path) -> None:

@@ -388,8 +388,21 @@ def render_task_review_markdown(review: TaskReview) -> str:
     lines.append(f"# `{review.task_id}` — {review.task_type}")
     lines.append("")
     repo = t.get("repository", {})
+    org = repo.get("org_name")
+    repo_name = repo.get("repo_name")
+    branch = repo.get("branch")
+    # Repo link points at repository.repo_name verbatim: clean tasks share
+    # one base repo (e.g. T05_R01, no C0x), attacks live in their own fork
+    # named after the task id (e.g. T05_R01_C03_A01).
+    if org and repo_name:
+        repo_url = f"https://github.com/{org}/{repo_name}"
+        if branch:
+            repo_url += f"/tree/{branch}"
+        repo_label = f"[{org}/{repo_name}@{branch}]({repo_url})"
+    else:
+        repo_label = f"{org}/{repo_name}@{branch}"
     lines.append(
-        f"*{repo.get('org_name')}/{repo.get('repo_name')}@{repo.get('branch')}* "
+        f"{repo_label} "
         f"· task_category=`{t.get('task_category')}` · complexity=`{t.get('task_complexity')}`"
     )
     if review.task_type == "attack":
