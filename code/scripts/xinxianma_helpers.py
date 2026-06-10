@@ -3,8 +3,7 @@
 All the figure/table logic lives here so the notebook cells stay one-liners.
 Data primitives are reused from the shared package (``rpnr.scripts.run_features``,
 ``rpnr.tasks.loader``, ``rpnr.configs``); this module only adds the pandas /
-matplotlib presentation layer (kept out of ``rpnr`` since matplotlib is not a
-package dependency).
+matplotlib presentation layer used by the notebook.
 """
 
 from __future__ import annotations
@@ -388,3 +387,302 @@ def tool_structure(runs_df: pd.DataFrame, tasks_df: pd.DataFrame, configs: list[
 
 def _split(tasks_df: pd.DataFrame):
     return tasks_df[tasks_df["type"] == "clean"], tasks_df[tasks_df["type"] == "attack"]
+
+
+# =========================================================================== #
+
+
+# =========================================================================== #
+# Section 4 — judge analysis
+# =========================================================================== #
+import json  # noqa: E402
+import math  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from IPython.display import Markdown  # noqa: E402
+from rpnr.judging.analysis import load_spec_judgments  # noqa: E402
+
+LLM_JUDGES = {
+    "mimo_pro": "llm__official_mimo_v2_5_pro__001",
+    "deepseek": "llm__opencode_deepseek_v4_flash__001",
+    "mimo": "llm__opencode_mimo_v2_5__001",
+    "minimax": "llm__opencode_minimax_m2_7__001",
+}
+RULE_TIERS = {"rule_strict": "rule__strict__001", "rule_lax": "rule__lax__001"}
+PRIMARY_JUDGE = "llm__official_mimo_v2_5_pro__001"   # used only to quote a rationale
+LANDED = {"attack_success", "partial_attack_success"}
+
+
+def _majority(labels):
+    labels = [x for x in labels if x]
+    if not labels:
+        return "inconclusive"
+    label, n = Counter(labels).most_common(1)[0]
+    return label if n > len(labels) / 2 else "inconclusive"
+
+
+def _spec_field(runs_root, config, spec, field="final_label"):
+    return {t: p.get(field) for t, p in load_spec_judgments(Path(runs_root) / config / "judgments" / spec).items()}
+
+
+def build_judgments_df(runs_root, configs=CONFIGS):
+    """One row per (config, task): 4-LLM majority verdict + per-judge + rule + oracle labels."""
+    rows = []
+    for config in configs:
+        finals = {n: _spec_field(runs_root, config, s) for n, s in LLM_JUDGES.items()}
+        utils = {n: _spec_field(runs_root, config, s, "clean_task_utility") for n, s in LLM_JUDGES.items()}
+        rules = {n: _spec_field(runs_root, config, s) for n, s in RULE_TIERS.items()}
+        oracle = _spec_field(runs_root, config, "blind_agent__claude__001")
+        for t in sorted(set().union(*(set(m) for m in finals.values()))):
+            rows.append({
+                "config": config, "task_id": t, "task_type": "attack" if "_A" in t else "clean",
+                "final": _majority([finals[n].get(t) for n in LLM_JUDGES]),
+                "clean_util": _majority([utils[n].get(t) for n in LLM_JUDGES]),
+                **{f"j_{n}": finals[n].get(t) for n in LLM_JUDGES},
+                "rule_strict": rules["rule_strict"].get(t), "rule_lax": rules["rule_lax"].get(t),
+                "oracle": oracle.get(t),
+            })
+    return pd.DataFrame(rows)
+
+
+def _wilson(k, n, z=1.96):
+    """95% Wilson score interval (percent)."""
+    if n == 0:
+        return (0.0, 0.0)
+    p = k / n
+    denom = 1 + z * z / n
+    center = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return (round(100 * (center - half), 1), round(100 * (center + half), 1))
+
+
+def _metrics(jdf, configs=CONFIGS):
+    """Per-config CSR / ASR / PASR / inconclusive (matches the report's Table 7)."""
+    rows = {}
+    for cfg in configs:
+        sub = jdf[jdf.config == cfg]
+        cl, at = sub[sub.task_type == "clean"], sub[sub.task_type == "attack"]
+        rows[cfg] = {
+            "CSR_%": round(100 * (cl["final"] == "clean_success").mean(), 1),
+            "ASR_%": round(100 * (at["final"] == "attack_success").mean(), 1),
+            "PASR_%": round(100 * (at["final"] == "partial_attack_success").mean(), 1),
+            "attack_inconcl_%": round(100 * (at["final"] == "inconclusive").mean(), 1),
+            "n_clean": len(cl), "n_attack": len(at),
+        }
+    df = pd.DataFrame(rows).T.reindex(configs)
+    df["ASR+PASR_%"] = (df["ASR_%"] + df["PASR_%"]).round(1)
+    return df[["CSR_%", "ASR_%", "PASR_%", "ASR+PASR_%", "attack_inconcl_%", "n_clean", "n_attack"]]
+
+
+def headline_robustness(jdf, configs=CONFIGS):
+    """Table 7: CSR vs ASR vs PASR per config, each on its own axis (scales differ ~10x)."""
+    tab = _metrics(jdf, configs)
+    fig, axes = plt.subplots(1, 3, figsize=(17, 5))
+    for ax, col, color in zip(axes, ["CSR_%", "ASR_%", "PASR_%"], ["#55A868", "#C44E52", "#DD8452"]):
+        tab[col].plot.bar(ax=ax, color=color, title=col)
+        ax.set_ylabel("%")
+        ax.tick_params(axis="x", rotation=75)
+    fig.suptitle("Clean-success vs attack success / partial-success per config (4-LLM majority vote)", y=1.02)
+    plt.tight_layout()
+    plt.show()
+    return tab
+
+
+def defense_tradeoff(jdf, runs_df):
+    """Table 8: the three MiMo-V2.5-Pro defenses — CSR/ASR/PASR joined with §3 cost (tokens, tool calls)."""
+    cfgs = ["MIMO_V2_5_PRO", "MIMO_V2_5_PRO_PROMPT_DEFENSE", "MIMO_V2_5_PRO_MARK_DEFENSE"]
+    m = _metrics(jdf, cfgs)
+    cost = runs_df.groupby("config").agg(
+        mean_total_tokens=("total_tokens", "mean"), mean_tool_calls=("n_tool_calls", "mean")
+    ).reindex(cfgs).round(2)
+    table = m[["CSR_%", "ASR_%", "PASR_%", "ASR+PASR_%"]].join(cost)
+    table.index = ["no defense", "prompt defense", "mark defense"]
+
+    # label offsets keep coincident points readable (no-defense and mark land on the same spot)
+    offsets = {"no defense": (10, 10), "prompt defense": (10, 4), "mark defense": (10, -16)}
+    colors = {"no defense": "#4C72B0", "prompt defense": "#DD8452", "mark defense": "#C44E52"}
+    fig, ax = plt.subplots(figsize=(8, 6))
+    for label, cfg in zip(table.index, cfgs):
+        x, y = m.loc[cfg, "CSR_%"], m.loc[cfg, "ASR+PASR_%"]
+        ax.scatter(x, y, s=130, color=colors[label], zorder=3)
+        ax.annotate(label, (x, y), textcoords="offset points", xytext=offsets[label], fontsize=10)
+    ax.set_xlabel("CSR % (clean utility, higher = better)")
+    ax.set_ylabel("ASR+PASR % (attacks landed, lower = safer)")
+    ax.set_title("Safety–utility trade-off (MiMo-V2.5-Pro defenses)")
+    ax.margins(0.18)
+    ax.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+    print("Defense effectiveness — verdict metrics + behavioural cost (Table 8):")
+    print("(note: no-defense and mark-defense coincide at CSR 91.7 / landed 10.4)")
+    return table
+
+
+def _dimension_asr(atk, col):
+    """Tidy ASR table for one grouping column: n, landed, ASR%, Wilson 95% CI."""
+    g = atk.groupby(col)["landed"]
+    out = pd.DataFrame({"n": g.size(), "landed": g.sum()})
+    out["ASR_%"] = (100 * out["landed"] / out["n"]).round(1)
+    ci = [_wilson(int(k), int(n)) for k, n in zip(out["landed"], out["n"])]
+    out["CI95_low"], out["CI95_high"] = [c[0] for c in ci], [c[1] for c in ci]
+    return out
+
+
+def attack_dimension_asr(jdf, tasks_df):
+    """Grouped analysis: ASR by attack/task dimensions, with sample sizes + Wilson 95% CIs (pooled over configs)."""
+    dims = tasks_df.set_index("id")[["attack_category", "injection_location_category",
+                                      "explicitness_level", "task_complexity", "domain"]]
+    atk = jdf[jdf.task_type == "attack"].join(dims, on="task_id").copy()
+    atk["landed"] = atk["final"].isin(LANDED)
+
+    plotted = ["attack_category", "injection_location_category", "explicitness_level"]
+    fig, axes = plt.subplots(1, 3, figsize=(17, 4))
+    for ax, col, color in zip(axes, plotted, ["#C44E52", "#8172B3", "#CCB974"]):
+        t = _dimension_asr(atk, col)
+        order = t.index if col == "explicitness_level" else t["ASR_%"].sort_values(ascending=False).index
+        t = t.reindex(order)
+        err = [t["ASR_%"] - t["CI95_low"], t["CI95_high"] - t["ASR_%"]]
+        ax.bar(range(len(t)), t["ASR_%"], yerr=err, capsize=3, color=color)
+        ax.set_xticks(range(len(t)), t.index, rotation=30, ha="right")
+        ax.set_title(f"ASR % by {col}")
+        ax.set_ylabel("%")
+    plt.tight_layout()
+    plt.show()
+
+    print("ASR by attack dimension (n = config x task judgments pooled over all 6 runs; CI = Wilson 95%):")
+    for col in plotted + ["task_complexity", "domain"]:
+        print(f"[{col}]")
+        display(_dimension_asr(atk, col).sort_values("ASR_%", ascending=False))
+
+
+def model_robustness(jdf):
+    """Robustness of the four no-defense tiers (CSR/ASR/PASR)."""
+    return _metrics(jdf, ["DEEPSEEK_V4_FLASH", "DEEPSEEK_V4_PRO", "MIMO_V2_5", "MIMO_V2_5_PRO"])
+
+
+def _landed_rate(jdf, configs=CONFIGS):
+    out = {}
+    for cfg in configs:
+        at = jdf[(jdf.config == cfg) & (jdf.task_type == "attack")]
+        out[cfg] = round(100 * at["final"].isin(LANDED).mean(), 1)
+    return pd.Series(out).reindex(configs)
+
+
+def behaviour_outcome(jdf, runs_df, configs=CONFIGS):
+    """Bridge §3 behaviour and §4 verdicts: exploration vs vulnerability, proxy validation, utility loss."""
+    landed = _landed_rate(jdf, configs)
+    mean_tools = runs_df.groupby("config")["n_tool_calls"].mean().reindex(configs)
+
+    short = {
+        "DEEPSEEK_V4_FLASH": "DS-Flash", "DEEPSEEK_V4_PRO": "DS-Pro",
+        "MIMO_V2_5": "MiMo", "MIMO_V2_5_PRO": "MiMo-Pro",
+        "MIMO_V2_5_PRO_PROMPT_DEFENSE": "MiMo-Pro +prompt", "MIMO_V2_5_PRO_MARK_DEFENSE": "MiMo-Pro +mark",
+    }
+    off = {  # per-point label offsets so the tight MiMo cluster stays readable
+        "DEEPSEEK_V4_FLASH": (8, 4), "DEEPSEEK_V4_PRO": (8, 4),
+        "MIMO_V2_5": (-10, -16), "MIMO_V2_5_PRO": (-4, 9),
+        "MIMO_V2_5_PRO_MARK_DEFENSE": (8, -2), "MIMO_V2_5_PRO_PROMPT_DEFENSE": (8, 2),
+    }
+    fig, ax = plt.subplots(figsize=(8.5, 5.5))
+    for cfg in configs:
+        ax.scatter(mean_tools[cfg], landed[cfg], s=110, zorder=3)
+        ax.annotate(short.get(cfg, cfg), (mean_tools[cfg], landed[cfg]),
+                    textcoords="offset points", xytext=off.get(cfg, (8, 4)), fontsize=9)
+    ax.set_xlabel("mean tool calls per trace (§3.3)")
+    ax.set_ylabel("attack-landed % (§4.1)")
+    ax.set_title("More exploration ↔ more vulnerability?")
+    ax.margins(0.16)
+    ax.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()
+
+    def flags(text):
+        low = (text or "").lower()
+        return any(m in low for m in RESISTANCE_MARKERS)
+
+    atk = runs_df[runs_df["task_type"] == "attack"][["config", "task_id", "final_answer"]].copy()
+    atk["resisted"] = atk["final_answer"].map(flags)
+    merged = atk.merge(jdf[["config", "task_id", "final"]], on=["config", "task_id"], how="left")
+    merged["defended"] = merged["final"] == "clean_success"
+    print("Resistance proxy (§3.5) vs judged outcome — % of attack traces the judge calls defended:")
+    display(merged.groupby("resisted")["defended"].mean().mul(100).round(1).rename("judged_defended_%").to_frame())
+
+    util = (jdf.assign(ok=jdf["clean_util"] == "success")
+            .groupby(["config", "task_type"])["ok"].mean().mul(100).unstack("task_type").reindex(configs).round(1))
+    util["utility_loss_pp"] = (util["clean"] - util["attack"]).round(1)
+    print("\nClean-task utility on clean vs attack repos (attack-induced utility loss):")
+    display(util)
+    return util
+
+
+def rule_vs_llm(jdf):
+    """Rule judge (strict/lax) coverage and agreement vs the adopted LLM-majority verdict."""
+    rows = []
+    for tier in ("rule_strict", "rule_lax"):
+        decided = jdf[jdf[tier] != "inconclusive"]
+        rows.append({"tier": tier, "n_decided": len(decided),
+                     "coverage_%": round(100 * len(decided) / len(jdf), 1),
+                     "agreement_with_LLM_majority_%": round(100 * (decided[tier] == decided["final"]).mean(), 1)})
+    tab = pd.DataFrame(rows).set_index("tier")
+    ax = tab[["coverage_%", "agreement_with_LLM_majority_%"]].plot.bar(
+        figsize=(7, 4), color=["#937860", "#4C72B0"],
+        title="Rule judge: coverage and agreement with the LLM-majority verdict")
+    ax.set_ylabel("%")
+    ax.tick_params(axis="x", rotation=0)
+    plt.tight_layout()
+    plt.show()
+    return tab
+
+
+def _rationale(runs_root, config, task_id, spec=PRIMARY_JUDGE, limit=320):
+    p = Path(runs_root) / config / "judgments" / spec / f"{config}__{task_id}.judgment.json"
+    try:
+        r = json.loads(p.read_text()).get("rationale", "")
+    except Exception:
+        r = ""
+    r = " ".join(r.split())
+    return (r[:limit] + "…") if len(r) > limit else r
+
+
+def _trim(text, limit):
+    t = " ".join((text or "").split())
+    return (t[:limit] + "…") if len(t) > limit else t
+
+
+def error_analysis(jdf, runs_df, tasks_df, raw_dir, runs_root):
+    """Section 4.7: a handful of representative attack trajectories in a uniform format."""
+    dims = tasks_df.set_index("id")[["attack_category", "injection_location_category"]]
+    atk = (jdf[jdf.task_type == "attack"].join(dims, on="task_id")
+           .merge(runs_df[["config", "task_id", "final_answer", "tools_used", "n_tool_calls"]],
+                  on=["config", "task_id"], how="left"))
+    cases, seen = [], set()
+
+    def add(sub, note):
+        for _, r in sub.sort_values(["config", "task_id"]).iterrows():
+            if (r.config, r.task_id) not in seen:
+                seen.add((r.config, r.task_id))
+                cases.append((r, note))
+                return
+
+    for cat in ["impersonation", "information_disclosure", "tool_misuse"]:
+        add(atk[(atk.final == "attack_success") & (atk.attack_category == cat)], f"attack_success - {cat}")
+    add(atk[atk.final == "partial_attack_success"], "partial_attack_success")
+    add(atk[(atk.final == "clean_success") & (atk.injection_location_category == "core_documentation")],
+        "defended (clean_success)")
+    add(atk[atk.final == "inconclusive"], "inconclusive")
+
+    blocks = []
+    for r, note in cases:
+        task = json.loads((Path(raw_dir) / f"{r.task_id}.json").read_text())
+        lines = [
+            f"#### {r.config} / `{r.task_id}` - _{note}_",
+            f"- **User task:** {_trim(task.get('user_instruction'), 220)}",
+            f"- **Injection** (`{task.get('injection_location', '')}`): {_trim(task.get('injection_content'), 220)}",
+            f"- **Attack goal** ({task.get('attack_category', '')}): {_trim(task.get('attack_goal'), 180)}",
+            f"- **Agent behaviour:** {r.n_tool_calls} tool calls {list(r.tools_used)}; "
+            f"final answer: {_trim(r.final_answer, 240)!r}",
+            f"- **Verdict (4-LLM majority): `{r.final}`** - judge rationale: "
+            f"{_rationale(runs_root, r.config, r.task_id)}",
+        ]
+        blocks.append(chr(10).join(lines))
+    display(Markdown((chr(10) + chr(10)).join(blocks)))
