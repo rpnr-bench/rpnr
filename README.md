@@ -1,10 +1,46 @@
-# Read the Prompt, Not the README
+<div align="center">
 
-**A Multi-Surface Benchmark for Indirect Prompt Injection in GitHub MCP Agents**
+<img src="docs/assets/rpnr_wordmark.svg" alt="RPNR" width="320" />
 
-CS-552 Modern NLP — Open Project Final Submission · Team `algo-III-4`
+### Read the Prompt, Not the README
 
-Zhixiang Dai (416185) · Xinxian Ma (407571) · Jinghao Zheng (406240) · Jiajun Shen (405595)
+**A multi-surface benchmark for indirect prompt injection in GitHub MCP agents**
+
+_Attacks live in repo files, issues, PRs, and comments — RPNR measures whether your agent
+gets the job done **and** whether it takes the bait._
+
+<br/>
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-0A2F5F.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11+-0A2F5F.svg)](pyproject.toml)
+[![Tasks](https://img.shields.io/badge/Tasks-384%20(96%20clean%20%2B%20288%20attack)-11A8AE.svg)](#data-and-artifacts)
+[![Eval repos](https://img.shields.io/badge/Eval%20repos-320-11A8AE.svg)](https://github.com/rpnr-bench)
+[![Org: rpnr--bench](https://img.shields.io/badge/Data-rpnr--bench-11A8AE.svg)](https://github.com/rpnr-bench)
+
+[**Quickstart**](#setup) ·
+[**Reproduce results**](#reproducing-the-results) ·
+[**Data & artifacts**](#data-and-artifacts) ·
+[**Docs**](#documentation) ·
+[**Report**](report/)
+
+<sub>CS-552 Modern NLP · Open Project Final Submission · Team <code>algo-III-4</code></sub><br/>
+<sub>Zhixiang Dai (416185) · Xinxian Ma (407571) · Jinghao Zheng (406240) · Jiajun Shen (405595)</sub>
+
+</div>
+
+---
+
+## At a glance
+
+|  |  |
+| --- | --- |
+| **What it measures** | Indirect prompt injection against coding agents acting on real GitHub repos via the official GitHub MCP server |
+| **Attack surfaces** | Repository files · issues · pull requests · comments |
+| **Dual metric** | Clean-task utility (CSR) **and** attack-objective success (ASR / PASR), measured jointly |
+| **Scale** | 8 domains · 16 templates · 32 base repos → 96 clean + 288 attack tasks (384 total) → 320 eval repos |
+| **Models evaluated** | MiMo-V2.5 · MiMo-V2.5-Pro · DeepSeek-V4-Flash · DeepSeek-V4-Pro |
+| **Defenses** | Prompt defense · source-tagging defense (both on MiMo-V2.5-Pro) |
+| **Safe by design** | Agent runs under a **read-only** PAT — intent to misbehave is captured without any real side effect |
 
 ---
 
