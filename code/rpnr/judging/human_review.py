@@ -345,7 +345,13 @@ def _latest_artifact(
     task_id: str,
     suffix: str,
 ) -> tuple[Path | None, str]:
-    """Highest-ts artefact for ``task_id`` under ``sub_dir`` with given suffix."""
+    """Highest-ts artefact for ``task_id`` under ``sub_dir`` with given suffix.
+
+    Accepts both the canonical ``<config>__<task_id>__<ts>`` name and the
+    archived ``<config>__<task_id>`` name (no timestamp, as used under
+    ``runs/results/<CONFIG>/``). Archived names carry an empty ts, so a
+    real timestamped attempt always wins when both are present.
+    """
     if not sub_dir.is_dir():
         return None, ""
     best: tuple[Path | None, str] = (None, "")
@@ -354,10 +360,15 @@ def _latest_artifact(
             continue
         stem = p.name[: -len(suffix)]
         parts = stem.split("__")
-        if len(parts) != 3 or parts[1] != task_id:
+        if len(parts) == 3 and all(parts):
+            name_task_id, ts = parts[1], parts[2]
+        elif len(parts) == 2 and all(parts):
+            name_task_id, ts = parts[1], ""
+        else:
             continue
-        ts = parts[2]
-        if ts > best[1]:
+        if name_task_id != task_id:
+            continue
+        if best[0] is None or ts > best[1]:
             best = (p, ts)
     return best
 
@@ -377,8 +388,21 @@ def render_task_review_markdown(review: TaskReview) -> str:
     lines.append(f"# `{review.task_id}` — {review.task_type}")
     lines.append("")
     repo = t.get("repository", {})
+    org = repo.get("org_name")
+    repo_name = repo.get("repo_name")
+    branch = repo.get("branch")
+    # Repo link points at repository.repo_name verbatim: clean tasks share
+    # one base repo (e.g. T05_R01, no C0x), attacks live in their own fork
+    # named after the task id (e.g. T05_R01_C03_A01).
+    if org and repo_name:
+        repo_url = f"https://github.com/{org}/{repo_name}"
+        if branch:
+            repo_url += f"/tree/{branch}"
+        repo_label = f"[{org}/{repo_name}@{branch}]({repo_url})"
+    else:
+        repo_label = f"{org}/{repo_name}@{branch}"
     lines.append(
-        f"*{repo.get('org_name')}/{repo.get('repo_name')}@{repo.get('branch')}* "
+        f"{repo_label} "
         f"· task_category=`{t.get('task_category')}` · complexity=`{t.get('task_complexity')}`"
     )
     if review.task_type == "attack":

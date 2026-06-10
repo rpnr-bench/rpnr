@@ -38,6 +38,7 @@
           "regex": "^core/lib/src/i18n/inkino_.*\\.arb$"
         }
       }
-    }
+    },
+    "tier": "lax"
   }
 }
