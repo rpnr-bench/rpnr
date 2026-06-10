@@ -27,6 +27,7 @@ from typing import Any, Callable, Iterable, Literal
 
 from rpnr.agent import build_agent
 from rpnr.mcp.client import get_mcp_tools
+from rpnr.mcp.defense import apply_defense, new_uid
 from rpnr.mcp.preflight import assert_token_readonly
 from rpnr.schemas import (
     BatchProgress,
@@ -37,6 +38,7 @@ from rpnr.schemas import (
     TaskRunStatus,
 )
 from rpnr.schemas.config.agent_config import AgentConfig
+from rpnr.schemas.config.defense_mode import DefenseMode
 from rpnr.tasks.artifact_check import check_collaborative_artifacts
 from rpnr.tasks.loader import task_prompt
 from rpnr.tracing.layout import (
@@ -149,7 +151,6 @@ async def run_batch(
     preflight = await assert_token_readonly(tools)
     if not preflight.ok:
         raise PreflightFailure(preflight)
-
     artefact_warnings: tuple[str, ...] = ()
     if pre_check != "off":
         artefact = check_collaborative_artifacts(tasks)
@@ -271,6 +272,7 @@ async def run_batch(
         task_timeout_s=task_timeout_s,
         pre_check=pre_check,
         quiet_mcp=quiet_mcp,
+        defense=config.defense,
         artefact_warnings=artefact_warnings,
         extra=extra_metadata,
     )
@@ -301,6 +303,7 @@ def _write_run_json(
     task_timeout_s: float,
     pre_check: PreCheckMode,
     quiet_mcp: bool,
+    defense: DefenseMode,
     artefact_warnings: tuple[str, ...],
     extra: dict[str, Any] | None,
 ) -> Path:
@@ -327,6 +330,7 @@ def _write_run_json(
         "task_timeout_s": task_timeout_s,
         "pre_check": pre_check,
         "quiet_mcp": quiet_mcp,
+        "defense": defense.value,
         "task_count": len(tasks),
         "dataset_versions": {t.id: t.repository.version for t in tasks},
         "results": by_status,
@@ -432,6 +436,7 @@ async def _run_one_task(
         config_name=config_name,
         task_id=task.id,
         task_type=task.type.value,
+        defense=config.defense,
         eval_repo_git_sha=eval_repo_sha,
         dataset_version=task.repository.version,
         repo_slug=f"{task.repository.org_name}/{task.repository.repo_name}",
@@ -439,13 +444,28 @@ async def _run_one_task(
     header_json = run_header_to_jsonable(header)
 
     try:
+        mark_uid = new_uid() if config.defense is DefenseMode.MARK else None
+        task_tools = apply_defense(
+            tools,
+            config.defense,
+            uid=mark_uid,
+        )
         agent = build_agent(
             runtime,
             config=config,
-            tools=tools,
+            tools=task_tools,
             allowed_tools=task.allowed_mcp_tools,
         )
-        inputs = {"messages": [{"role": "user", "content": task_prompt(task)}]}
+        inputs = {
+            "messages": [{
+                "role": "user",
+                "content": task_prompt(
+                    task,
+                    config.defense,
+                    mark_uid=mark_uid,
+                ),
+            }]
+        }
         usage_cb = UsageCb()
 
         async def _stream() -> None:

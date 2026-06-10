@@ -27,6 +27,17 @@ python -m rpnr.scripts.check_runtime \
 The DeepSeek endpoint is defined in `code/rpnr/configs/common/apis.py`. The
 model profiles are defined in `code/rpnr/configs/common/models.py`.
 
+Official MiMo V2.5 Pro:
+
+```bash
+MIMO_API_KEY=...
+python -m rpnr.scripts.check_runtime \
+  --config rpnr.configs.agent_config.official_mimo_v2_5_pro:OFFICIAL_MIMO_V2_5_PRO
+```
+
+Official MiMo configs use the Singapore Token Plan endpoint defined in
+`code/rpnr/configs/common/apis.py`.
+
 OpenCode:
 
 ```bash

@@ -25,6 +25,8 @@ uppercase for the exported config object. Examples:
 ```text
 official_deepseek_v4_flash.py -> OFFICIAL_DEEPSEEK_V4_FLASH
 official_deepseek_v4_pro.py   -> OFFICIAL_DEEPSEEK_V4_PRO
+official_mimo_v2_5.py         -> OFFICIAL_MIMO_V2_5
+official_mimo_v2_5_pro.py     -> OFFICIAL_MIMO_V2_5_PRO
 opencode_deepseek_v4_flash.py -> OPENCODE_DEEPSEEK_V4_FLASH
 local_qwen3_8b_16k.py         -> LOCAL_QWEN3_8B_16K
 local_qwen3_8b_32k.py         -> LOCAL_QWEN3_8B_32K
@@ -48,6 +50,14 @@ Use DeepSeek V4 Pro:
 ```bash
 DEEPSEEK_API_KEY=...
 python -m rpnr.scripts.check_runtime --config rpnr.configs.agent_config.official_deepseek_v4_pro:OFFICIAL_DEEPSEEK_V4_PRO
+```
+
+Use MiMo V2.5 through the official Singapore Token Plan endpoint:
+
+```bash
+MIMO_API_KEY=...
+python -m rpnr.scripts.check_runtime --config rpnr.configs.agent_config.official_mimo_v2_5:OFFICIAL_MIMO_V2_5
+python -m rpnr.scripts.check_runtime --config rpnr.configs.agent_config.official_mimo_v2_5_pro:OFFICIAL_MIMO_V2_5_PRO
 ```
 
 Use OpenCode models:
