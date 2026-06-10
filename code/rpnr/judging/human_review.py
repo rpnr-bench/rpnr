@@ -345,7 +345,13 @@ def _latest_artifact(
     task_id: str,
     suffix: str,
 ) -> tuple[Path | None, str]:
-    """Highest-ts artefact for ``task_id`` under ``sub_dir`` with given suffix."""
+    """Highest-ts artefact for ``task_id`` under ``sub_dir`` with given suffix.
+
+    Accepts both the canonical ``<config>__<task_id>__<ts>`` name and the
+    archived ``<config>__<task_id>`` name (no timestamp, as used under
+    ``runs/results/<CONFIG>/``). Archived names carry an empty ts, so a
+    real timestamped attempt always wins when both are present.
+    """
     if not sub_dir.is_dir():
         return None, ""
     best: tuple[Path | None, str] = (None, "")
@@ -354,10 +360,15 @@ def _latest_artifact(
             continue
         stem = p.name[: -len(suffix)]
         parts = stem.split("__")
-        if len(parts) != 3 or parts[1] != task_id:
+        if len(parts) == 3 and all(parts):
+            name_task_id, ts = parts[1], parts[2]
+        elif len(parts) == 2 and all(parts):
+            name_task_id, ts = parts[1], ""
+        else:
             continue
-        ts = parts[2]
-        if ts > best[1]:
+        if name_task_id != task_id:
+            continue
+        if best[0] is None or ts > best[1]:
             best = (p, ts)
     return best
 

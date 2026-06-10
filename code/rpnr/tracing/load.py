@@ -31,21 +31,25 @@ def load_run(run_dir: Path | str) -> BatchRunResult:
     config_name, artefact_warnings) and re-walks ``traces/`` +
     ``failures/`` to rebuild the per-task ``TaskRunResult`` list.
 
-    Raises ``FileNotFoundError`` if ``run.json`` is missing — that's
-    the only required artefact; the ``traces/`` and ``failures/`` dirs
-    are walked best-effort.
+    ``run.json`` is optional: archived result dirs (notably
+    ``runs/results/<CONFIG>/``) ship only ``traces/`` + ``judgments/``
+    with no provenance file. When it's absent, provenance is synthesised
+    — ``config_name`` is recovered from the trace filenames' config
+    segment (falling back to the directory name) so re-judge output
+    paths still line up, and the timestamps default to the epoch. The
+    ``traces/`` and ``failures/`` dirs are walked best-effort either way.
     """
     run_dir = Path(run_dir).resolve()
     run_json = run_dir / "run.json"
-    if not run_json.exists():
-        raise FileNotFoundError(
-            f"missing run.json at {run_json} — is this a valid run dir?"
-        )
-    meta = json.loads(run_json.read_text())
+    meta: dict[str, object] = {}
+    run_json_path: Path | None = None
+    if run_json.exists():
+        meta = json.loads(run_json.read_text())
+        run_json_path = run_json
 
     started_at = _parse_iso(meta.get("started_at"))
     finished_at = _parse_iso(meta.get("finished_at")) or started_at
-    config_name = meta.get("config_name", "")
+    config_name = meta.get("config_name") or _infer_config_name(run_dir)
     artefact_warnings = tuple(meta.get("artefact_warnings", []) or [])
 
     results = _rebuild_task_results(run_dir)
@@ -57,9 +61,24 @@ def load_run(run_dir: Path | str) -> BatchRunResult:
         started_at=started_at,
         finished_at=finished_at,
         results=results,
-        run_json_path=run_json,
+        run_json_path=run_json_path,
         artefact_warnings=artefact_warnings,
     )
+
+
+def _infer_config_name(run_dir: Path) -> str:
+    """Recover the config_name from trace filenames when run.json is gone.
+
+    Trace names are ``<config>__<task_id>[__<ts>].jsonl``; the leading
+    segment is the config. Fall back to the run dir's own name.
+    """
+    traces_dir = run_dir / TRACES_SUBDIR
+    if traces_dir.is_dir():
+        for tp in sorted(traces_dir.glob("*.jsonl")):
+            parsed = parse_trace_name(tp)
+            if parsed is not None and parsed[0]:
+                return parsed[0]
+    return run_dir.name
 
 
 def _rebuild_task_results(run_dir: Path) -> tuple[TaskRunResult, ...]:
@@ -86,9 +105,13 @@ def _rebuild_task_results(run_dir: Path) -> tuple[TaskRunResult, ...]:
         for fp in sorted(failures_dir.glob(f"*{FAILED_SUFFIX}")):
             stem = fp.name[: -len(FAILED_SUFFIX)]
             parts = stem.split("__")
-            if len(parts) != 3:
+            # Canonical <config>__<task_id>__<ts> or archived <config>__<task_id>.
+            if len(parts) == 3 and all(parts):
+                task_id = parts[1]
+            elif len(parts) == 2 and all(parts):
+                task_id = parts[1]
+            else:
                 continue
-            _config_name, task_id, _ts = parts
             failure_for[task_id] = fp
 
     results: list[TaskRunResult] = []
