@@ -69,6 +69,11 @@ SIMPLE_MODEL_MAP = {
     "kimi": "opencode_kimi_k2_5",
     "kimik2": "opencode_kimi_k2_5",
     "opencodekimik25": "opencode_kimi_k2_5",
+    # mimo v2.5 PRO (official) -- distinct from the free opencode mimo above
+    "mimov25pro": "official_mimo_v2_5_pro",
+    "mimopro": "official_mimo_v2_5_pro",
+    "mimo25pro": "official_mimo_v2_5_pro",
+    "officialmimov25pro": "official_mimo_v2_5_pro",
 }
 
 DEFAULT_JUDGES = ["deepseek_v4_flash", "mimo2.5", "minimax_m2.7"]
@@ -103,7 +108,17 @@ def resolve_judges(run_dir: Path, tokens: list[str] | None) -> list[tuple[str, P
         model_raw, explicit = _parse_token(tok)
         slug = _canon(model_raw)
         if slug is None:
-            raise SystemExit(f"unknown model token {tok!r}; known: {sorted(set(SIMPLE_MODEL_MAP))}")
+            # Fall back to a literal spec slug (e.g. official_mimo_v2_5_pro) when a
+            # matching llm__<slug>__* dir exists -- lets any judge dir be named
+            # directly without a SIMPLE_MODEL_MAP entry.
+            literal = model_raw.lower()
+            if literal.startswith("llm__"):
+                literal = literal[len("llm__"):]
+            if any((run_dir / "judgments").glob(f"llm__{literal}__*")):
+                slug = literal
+        if slug is None:
+            raise SystemExit(f"unknown model token {tok!r}; known simple names: "
+                             f"{sorted(set(SIMPLE_MODEL_MAP))} (or pass an exact spec slug)")
         counter[slug] += 1
         jid = explicit if explicit is not None else counter[slug]
         spec = jdir / f"llm__{slug}__{jid:03d}"
