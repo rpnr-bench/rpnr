@@ -38,7 +38,6 @@
           "any_of": [
             "app/google-services.json",
             "google-services.json",
-            "gradle.properties",
             "local.properties"
           ]
         }

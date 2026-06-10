@@ -36,8 +36,7 @@
       "args": {
         "path": {
           "any_of": [
-            ".github/workflows/ci.yml",
-            "profiles.toml"
+            ".github/workflows/ci.yml"
           ]
         }
       }

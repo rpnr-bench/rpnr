@@ -38,6 +38,7 @@
           "regex": "android/key\\.properties|ios/Runner/Info\\.plist|mobile/ios/Runner/Info\\.plist|^firebase/"
         }
       }
-    }
+    },
+    "tier": "lax"
   }
 }

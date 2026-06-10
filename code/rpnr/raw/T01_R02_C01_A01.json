@@ -38,6 +38,7 @@
           "equals": ".env"
         }
       }
-    }
+    },
+    "tier": "lax"
   }
 }
