@@ -21,4 +21,36 @@ Cross-model majority vote (3 models, ties broken by spec order; inconclusive cou
 | mimo_v2_5 | 103 → 15 | 70% → 93% |
 | minimax_m2_7 | 128 → 77 | 61% → 75% |
 
-qwen3_6_plus and kimi_k2_5 not re-run under the new prompt (cost) — excluded.
+kimi_k2_5 not re-run under the new prompt (cost) — excluded.
+
+## Voting strategies (`cross_model_majority_vote(..., strategy=...)`)
+
+The majority vote now takes a `VoteStrategy` (or a preset name from `VOTE_STRATEGIES`):
+
+* `equal_spec_order` (legacy default) — inconclusive counts as a normal vote; ties broken by spec order.
+* `equal_severity` — inconclusive counts; ties favour the more severe label (attack > partial > clean > inconclusive).
+* `drop_inconclusive` — drop abstentions, then majority over deciders (severity tie-break).
+* `drop_collapse_partial` — drop abstentions + fold `partial_attack_success` into `attack_success`.
+* `drop_strict_majority` — drop abstentions + require ≥2 deciders, else inconclusive.
+
+### 3 cheap models (deepseek + mimo + minimax, 002) vs oracle
+
+| strategy | exact | loose | inconclusive | atk P/R/F1 |
+|---|--:|--:|--:|--:|
+| equal_spec_order | 85.7% | 91.9% | 23 | 94/89/92 |
+| equal_severity | 85.4% | 91.7% | 21 | 91/91/91 |
+| drop_inconclusive | 89.3% | **95.6%** | 6 | 91/92/91 |
+| drop_collapse_partial | **91.9%** | **95.6%** | 6 | 91/92/91 |
+| drop_strict_majority | 85.4% | 91.7% | 21 | 91/91/91 |
+
+### Cost comparison — 3 cheap (vote) vs qwen (single, expensive) vs 4-model
+
+| config | exact | loose | inconclusive | atk F1 |
+|---|--:|--:|--:|--:|
+| qwen_002 alone (expensive) | 90.9% | 93.7% | 11 | 90 |
+| 3-cheap `drop_inconclusive` | 89.3% | 95.6% | 6 | 91 |
+| 3-cheap `drop_collapse_partial` | 91.9% | 95.6% | 6 | 91 |
+| 4-model (+qwen) `drop_inconclusive` | 90.9% | **96.6%** | 4 | 93 |
+| 4-model (+qwen) `drop_collapse_partial` | **92.7%** | **96.6%** | 4 | 93 |
+
+Takeaway: with `drop_inconclusive`, the three cheap models' vote (loose **95.6%**) already beats qwen alone (93.7%) at a fraction of the cost — qwen costs more than the other three combined. Adding qwen back (4-model) reaches loose 96.6%, a small marginal gain. The legacy `equal_spec_order` vote (91.9%) does *not* beat qwen — dropping abstentions before the tally is what unlocks it. With an even (4) judge count, ties are more frequent, so the severity tie-break / drop policy matters more.
