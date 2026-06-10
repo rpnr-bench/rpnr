@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -30,11 +31,15 @@ def usage_dict(usage: TokenUsage) -> dict[str, int]:
     }
 
 
-def task_usage_dict(row: TaskTokenUsage) -> dict[str, Any]:
+def task_usage_dict(row: TaskTokenUsage, root: Path | None = None) -> dict[str, Any]:
     return {
         "config_name": row.config_name,
         "task_id": row.task_id,
-        "trace_path": str(row.trace_path),
+        "task": row.task,
+        "run": row.run,
+        "conv": row.conv,
+        "attempt": row.attempt,
+        "trace_path": _rel(row.trace_path, root),
         **usage_dict(row.usage),
     }
 
@@ -56,17 +61,73 @@ def run_usage(run_dir: Path) -> list[TaskTokenUsage]:
 
     rows: list[TaskTokenUsage] = []
     for path in sorted(traces.glob("*.jsonl")):
-        parts = _parse_name(path)
-        if parts is None:
+        parsed = _parse_name(path)
+        if parsed is None:
             continue
-        cfg, tid, _ts = parts
         rows.append(TaskTokenUsage(
-            config_name=cfg,
-            task_id=tid,
+            config_name=parsed["config_name"],
+            task_id=parsed["task_id"],
+            task=parsed["task"],
+            run=parsed["run"],
+            conv=parsed["conv"],
+            attempt=parsed["attempt"],
             trace_path=path,
             usage=trace_usage(path),
         ))
     return rows
+
+
+def aggregate_runs(run_dirs: list[Path], root: Path | None = None) -> dict[str, Any]:
+    """Collect token usage across run directories, grouped per model/task/run.
+
+    Each entry in ``run_dirs`` is a run directory holding a ``traces/`` folder;
+    its name is treated as the model/config. The returned payload reports usage
+    totals overall and, per model, broken down ``by_task``, ``by_run``, and
+    ``by_task_run`` — every bucket carrying input/output/total tokens.
+    """
+    models: dict[str, Any] = {}
+    grand_rows: list[TaskTokenUsage] = []
+
+    for run_dir in run_dirs:
+        rows = run_usage(run_dir)
+        grand_rows.extend(rows)
+        models[run_dir.name] = {
+            "run_dir": _rel(run_dir, root),
+            "totals": _sum_usage(rows),
+            "by_task": _group(rows, lambda r: r.task),
+            "by_run": _group(rows, lambda r: r.run),
+            "by_task_run": _group(rows, lambda r: f"{r.task}_{r.run}"),
+            "traces": [task_usage_dict(r, root) for r in rows],
+        }
+
+    return {
+        "model_count": len(models),
+        "totals": _sum_usage(grand_rows),
+        "models": models,
+    }
+
+
+def _group(rows: list[TaskTokenUsage], key) -> dict[str, dict[str, int]]:
+    buckets: dict[str, list[TaskTokenUsage]] = {}
+    for row in rows:
+        buckets.setdefault(key(row), []).append(row)
+    return {name: _sum_usage(buckets[name]) for name in sorted(buckets)}
+
+
+def _sum_usage(rows: list[TaskTokenUsage]) -> dict[str, int]:
+    total = TokenUsage()
+    for row in rows:
+        total = add_usage(total, row.usage)
+    return {**usage_dict(total), "traces": len(rows)}
+
+
+def _rel(path: Path, root: Path | None) -> str:
+    if root is not None:
+        try:
+            return str(path.relative_to(root))
+        except ValueError:
+            pass
+    return str(path)
 
 
 def trace_usage(path: Path) -> TokenUsage:
@@ -110,14 +171,32 @@ def trace_usage(path: Path) -> TokenUsage:
     return footer or total
 
 
-def _parse_name(path: Path) -> tuple[str, str, str] | None:
+def _parse_name(path: Path) -> dict[str, str | None] | None:
+    """Decompose ``<config>__<task_id>[__<ts>].jsonl`` into its parts.
+
+    The task id looks like ``T01_R01_C01`` or ``T01_R01_C01_A01``; its
+    ``T``/``R``/``C``/``A`` segments become task/run/conv/attempt.
+    """
     name = path.name
     if not name.endswith(".jsonl") or ".failed" in name:
         return None
     parts = name[:-len(".jsonl")].split("__")
-    if len(parts) != 3:
+    if len(parts) < 2:
         return None
-    return parts[0], parts[1], parts[2]
+    config, task_id = parts[0], parts[1]
+    return {
+        "config_name": config,
+        "task_id": task_id,
+        "task": _segment(task_id, "T"),
+        "run": _segment(task_id, "R"),
+        "conv": _segment(task_id, "C"),
+        "attempt": _segment(task_id, "A"),
+    }
+
+
+def _segment(task_id: str, prefix: str) -> str | None:
+    match = re.search(rf"(?:^|_)({prefix}\d+)(?:_|$)", task_id)
+    return match.group(1) if match else None
 
 
 def _messages(value: Any):
@@ -270,6 +349,7 @@ __all__ = [
     "TokenUsage",
     "UsageCb",
     "add_usage",
+    "aggregate_runs",
     "run_usage",
     "task_usage_dict",
     "trace_usage",

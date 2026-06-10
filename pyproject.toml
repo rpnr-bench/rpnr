@@ -11,6 +11,8 @@ dependencies = [
     "langgraph>=1.0.0",
     "pandas>=2.0.0",
     "python-dotenv>=1.0.0",
+    "datasets>=3.0.0",
+    "pytest>=8.0.0",
     # Keep the course image's FastAPI/vLLM stack compatible.
     "starlette>=0.40,<0.49",
 ]
