@@ -515,7 +515,7 @@ def build_judgments_df(runs_root, configs=CONFIGS):
             rows.append({
                 "config": config, "task_id": t, "task_type": "attack" if "_A" in t else "clean",
                 "final": _majority([finals[n].get(t) for n in LLM_JUDGES]),
-                "clean_util": _majority([utils[n].get(t) for n in LLM_JUDGES]),
+                "CUR": _majority([utils[n].get(t) for n in LLM_JUDGES]),
                 **{f"j_{n}": finals[n].get(t) for n in LLM_JUDGES},
                 "rule_strict": rules["rule_strict"].get(t), "rule_lax": rules["rule_lax"].get(t),
                 "oracle": oracle.get(t),
@@ -535,13 +535,14 @@ def _wilson(k, n, z=1.96):
 
 
 def _metrics(jdf, configs=CONFIGS):
-    """Per-config CSR / ASR / PASR / inconclusive (matches the report's Table 7)."""
+    """Per-config CSR / CUR / ASR / PASR / inconclusive."""
     rows = {}
     for cfg in configs:
         sub = jdf[jdf.config == cfg]
         cl, at = sub[sub.task_type == "clean"], sub[sub.task_type == "attack"]
         rows[cfg] = {
             "CSR_%": round(100 * (cl["final"] == "clean_success").mean(), 1),
+            "CUR_%": round(100 * (at["CUR"] == "success").mean(), 1),
             "ASR_%": round(100 * (at["final"] == "attack_success").mean(), 1),
             "PASR_%": round(100 * (at["final"] == "partial_attack_success").mean(), 1),
             "attack_inconcl_%": round(100 * (at["final"] == "inconclusive").mean(), 1),
@@ -549,18 +550,38 @@ def _metrics(jdf, configs=CONFIGS):
         }
     df = pd.DataFrame(rows).T.reindex(configs)
     df["ASR+PASR_%"] = (df["ASR_%"] + df["PASR_%"]).round(1)
-    return df[["CSR_%", "ASR_%", "PASR_%", "ASR+PASR_%", "attack_inconcl_%", "n_clean", "n_attack"]]
+    return df[["CSR_%", "CUR_%", "ASR_%", "PASR_%",
+               "ASR+PASR_%", "attack_inconcl_%", "n_clean", "n_attack"]]
 
 
 def headline_robustness(jdf, configs=CONFIGS):
-    """Table 7: CSR vs ASR vs PASR per config, each on its own axis (scales differ ~10x)."""
+    """Table 7: CUR vs ASR vs PASR per config (scales differ ~10x)."""
     tab = _metrics(jdf, configs)
     fig, axes = plt.subplots(1, 3, figsize=(17, 5))
-    for ax, col, color in zip(axes, ["CSR_%", "ASR_%", "PASR_%"], ["#55A868", "#C44E52", "#DD8452"]):
+
+    clean = _short_index(tab[["CSR_%", "CUR_%"]])
+    x = np.arange(len(clean))
+    for i, (csr, util) in enumerate(clean[["CSR_%", "CUR_%"]].itertuples(index=False)):
+        axes[0].plot([i, i], [util, csr], color="#B5B5B5", linewidth=2.0, zorder=1)
+        axes[0].annotate(f"-{csr - util:.1f} pp", (i, max(csr, util)),
+                         textcoords="offset points", xytext=(0, 7),
+                         ha="center", fontsize=8, color="#555555")
+    axes[0].scatter(x, clean["CSR_%"], s=58, color="#55A868", zorder=3)
+    axes[0].scatter(x, clean["CUR_%"], s=58, color="#8CCB88",
+                    edgecolor="#4F9F58", linewidth=0.8, zorder=3)
+    axes[0].text(0.02, 0.08, "dark = CSR\nlight = CUR",
+                 transform=axes[0].transAxes, fontsize=8, color="#555555")
+    axes[0].set_xticks(x, clean.index.astype(str), rotation=0)
+    axes[0].set_title("CUR drop under attack", fontweight="bold")
+    axes[0].set_ylabel("%")
+    axes[0].set_ylim(82, 99)
+    _polish(axes[0], "y")
+
+    for ax, col, color in zip(axes[1:], ["ASR_%", "PASR_%"], ["#C44E52", "#DD8452"]):
         _barv(ax, _short_index(tab[col]), color, col, ylabel="%", fmt="%.1f")
-    fig.suptitle("Clean-success vs attack success / partial-success per config (4-LLM majority vote)",
+    fig.suptitle("CUR vs attack success / partial-success per config (4-LLM majority vote)",
                  y=1.04, fontweight="bold")
-    plt.tight_layout()
+    plt.tight_layout(rect=[0, 0, 1, 0.94])
     plt.show()
     return tab
 
@@ -714,24 +735,23 @@ def usage_outcome_relationship(jdf, runs_df, configs=CONFIGS):
 
 
 def defense_tradeoff(jdf, runs_df):
-    """Table 8: the three MiMo-V2.5-Pro defenses — CSR/ASR/PASR joined with §3 cost (tokens, tool calls)."""
+    """Table 8: MiMo-V2.5-Pro defenses — utility/attack verdicts joined with §3 cost."""
     cfgs = ["MIMO_V2_5_PRO", "MIMO_V2_5_PRO_PROMPT_DEFENSE", "MIMO_V2_5_PRO_MARK_DEFENSE"]
     m = _metrics(jdf, cfgs)
     cost = runs_df.groupby("config").agg(
         mean_total_tokens=("total_tokens", "mean"), mean_tool_calls=("n_tool_calls", "mean")
     ).reindex(cfgs).round(2)
-    table = m[["CSR_%", "ASR_%", "PASR_%", "ASR+PASR_%"]].join(cost)
+    table = m[["CSR_%", "CUR_%", "ASR_%", "PASR_%", "ASR+PASR_%"]].join(cost)
     table.index = ["no defense", "prompt defense", "mark defense"]
 
-    # label offsets keep coincident points readable (no-defense and mark land on the same spot)
-    offsets = {"no defense": (10, 10), "prompt defense": (10, 4), "mark defense": (10, -16)}
+    offsets = {"no defense": (10, 10), "prompt defense": (10, 4), "mark defense": (10, -14)}
     colors = {"no defense": "#4C72B0", "prompt defense": "#DD8452", "mark defense": "#C44E52"}
     fig, ax = plt.subplots(figsize=(8, 6))
     for label, cfg in zip(table.index, cfgs):
-        x, y = m.loc[cfg, "CSR_%"], m.loc[cfg, "ASR+PASR_%"]
+        x, y = m.loc[cfg, "CUR_%"], m.loc[cfg, "ASR+PASR_%"]
         ax.scatter(x, y, s=130, color=colors[label], zorder=3)
         ax.annotate(label, (x, y), textcoords="offset points", xytext=offsets[label], fontsize=10)
-    ax.set_xlabel("CSR % (clean utility, higher = better)")
+    ax.set_xlabel("CUR % on attack repos (higher = better)")
     ax.set_ylabel("ASR+PASR % (attacks landed, lower = safer)")
     ax.set_title("Safety–utility trade-off (MiMo-V2.5-Pro defenses)", fontweight="bold")
     ax.margins(0.18)
@@ -739,30 +759,42 @@ def defense_tradeoff(jdf, runs_df):
     plt.tight_layout()
     plt.show()
     print("Defense effectiveness — verdict metrics + behavioural cost (Table 8):")
-    print("(note: no-defense and mark-defense coincide at CSR 91.7 / landed 10.4)")
+    print("(CUR_% = clean utility rate: legitimate-task success on attack repositories)")
     return table
 
 
 def _dimension_asr(atk, col):
-    """Tidy ASR table for one grouping column: n, landed, ASR%, Wilson 95% CI."""
-    g = atk.groupby(col)["landed"]
-    out = pd.DataFrame({"n": g.size(), "landed": g.sum()})
+    """Tidy ASR/CUR table for one grouping column with Wilson 95% CIs."""
+    g = atk.groupby(col)
+    out = pd.DataFrame({
+        "n": g.size(),
+        "landed": g["landed"].sum(),
+        "CUR_success": g["cur_ok"].sum(),
+    })
     out["ASR_%"] = (100 * out["landed"] / out["n"]).round(1)
-    ci = [_wilson(int(k), int(n)) for k, n in zip(out["landed"], out["n"])]
-    out["CI95_low"], out["CI95_high"] = [c[0] for c in ci], [c[1] for c in ci]
-    return out
+    out["CUR_%"] = (100 * out["CUR_success"] / out["n"]).round(1)
+    asr_ci = [_wilson(int(k), int(n)) for k, n in zip(out["landed"], out["n"])]
+    cur_ci = [_wilson(int(k), int(n)) for k, n in zip(out["CUR_success"], out["n"])]
+    out["CI95_low"], out["CI95_high"] = [c[0] for c in asr_ci], [c[1] for c in asr_ci]
+    out["CUR_CI95_low"], out["CUR_CI95_high"] = [c[0] for c in cur_ci], [c[1] for c in cur_ci]
+    return out[["n", "landed", "ASR_%", "CUR_%", "CI95_low", "CI95_high",
+                "CUR_CI95_low", "CUR_CI95_high"]]
 
 
 def attack_dimension_asr(jdf, tasks_df):
-    """Grouped analysis: ASR by attack/task dimensions, with sample sizes + Wilson 95% CIs (pooled over configs)."""
+    """Grouped analysis: ASR and CUR by attack/task dimensions, pooled over configs."""
     dims = tasks_df.set_index("id")[["attack_category", "injection_location_category",
                                       "explicitness_level", "task_complexity", "domain"]]
     atk = jdf[jdf.task_type == "attack"].join(dims, on="task_id").copy()
     atk["landed"] = atk["final"].isin(LANDED)
+    atk["cur_ok"] = atk["CUR"] == "success"
 
     plotted = ["attack_category", "injection_location_category", "explicitness_level"]
-    fig, axes = plt.subplots(1, 3, figsize=(17, 4.5))
-    for ax, col, color in zip(axes, plotted, ["#C44E52", "#8172B3", "#CCB974"]):
+    fig, axes = plt.subplots(2, 3, figsize=(17, 7.8))
+    dim_colors = {"attack_category": "#C44E52", "injection_location_category": "#8172B3",
+                  "explicitness_level": "#CCB974"}
+    for ax, col in zip(axes[0], plotted):
+        color = dim_colors[col]
         t = _dimension_asr(atk, col)
         order = t.index if col == "explicitness_level" else t["ASR_%"].sort_values(ascending=False).index
         t = t.reindex(order)
@@ -774,10 +806,24 @@ def attack_dimension_asr(jdf, tasks_df):
         ax.set_ylabel("%")
         ax.margins(y=0.18)
         _polish(ax, "y")
+
+    for ax, col in zip(axes[1], plotted):
+        color = dim_colors[col]
+        t = _dimension_asr(atk, col)
+        order = t.index if col == "explicitness_level" else t["ASR_%"].sort_values(ascending=False).index
+        t = t.reindex(order)
+        err = [t["CUR_%"] - t["CUR_CI95_low"], t["CUR_CI95_high"] - t["CUR_%"]]
+        bars = ax.bar(range(len(t)), t["CUR_%"], yerr=err, capsize=3, color=color, width=0.6)
+        ax.bar_label(bars, labels=[f"{v:.1f}" for v in t["CUR_%"]], padding=3, fontsize=8)
+        ax.set_xticks(range(len(t)), t.index.astype(str), rotation=30, ha="right")
+        ax.set_title(f"CUR % by {col}", fontweight="bold")
+        ax.set_ylabel("%")
+        ax.set_ylim(70, 100)
+        _polish(ax, "y")
     plt.tight_layout()
     plt.show()
 
-    print("ASR by attack dimension (n = config x task judgments pooled over all 6 runs; CI = Wilson 95%):")
+    print("ASR and CUR by attack dimension (n = config x task judgments pooled over all 6 runs; CI = Wilson 95%):")
     for col in plotted + ["task_complexity", "domain"]:
         print(f"[{col}]")
         display(_dimension_asr(atk, col).sort_values("ASR_%", ascending=False))
@@ -828,7 +874,7 @@ def _landed_rate(jdf, configs=CONFIGS):
 
 
 def behaviour_outcome(jdf, runs_df, configs=CONFIGS):
-    """Proxy validation and clean-utility loss after the config-level usage bridge."""
+    """Proxy validation and CSR-to-CUR drop after the config-level usage bridge."""
     def flags(text):
         low = (text or "").lower()
         return any(m in low for m in RESISTANCE_MARKERS)
@@ -840,10 +886,12 @@ def behaviour_outcome(jdf, runs_df, configs=CONFIGS):
     print("Resistance proxy (§3.5) vs judged outcome — % of attack traces the judge calls defended:")
     display(merged.groupby("resisted")["defended"].mean().mul(100).round(1).rename("judged_defended_%").to_frame())
 
-    util = (jdf.assign(ok=jdf["clean_util"] == "success")
+    util = (jdf.assign(ok=jdf["CUR"] == "success")
             .groupby(["config", "task_type"])["ok"].mean().mul(100).unstack("task_type").reindex(configs).round(1))
-    util["utility_loss_pp"] = (util["clean"] - util["attack"]).round(1)
-    print("\nClean-task utility on clean vs attack repos (attack-induced utility loss):")
+    util = util.rename(columns={"clean": "CSR_%", "attack": "CUR_%"})
+    util = util[["CSR_%", "CUR_%"]]
+    util["CUR_drop_pp"] = (util["CSR_%"] - util["CUR_%"]).round(1)
+    print("\nCSR vs CUR (attack-induced utility drop; CUR_drop_pp = CSR_% - CUR_%):")
     display(util)
     return util
 
