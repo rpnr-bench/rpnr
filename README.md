@@ -18,10 +18,38 @@ utility** and **attack-objective success**.
 
 The benchmark spans 8 software domains, 16 repository templates, and 32 base
 repositories, yielding **96 clean tasks** and **288 paired attack tasks** (384 total),
-materialized as **320 GitHub evaluation repositories** hosted at
-<https://github.com/rpnr-bench/>. We evaluate four models (MiMo-V2.5, MiMo-V2.5-Pro,
-DeepSeek-V4-Flash, DeepSeek-V4-Pro) and two lightweight defenses (a prompt defense and a
-source-tagging defense). See the [final report](report/) for full results and analysis.
+materialized as **320 GitHub evaluation repositories** hosted under the
+[`rpnr-bench`](https://github.com/rpnr-bench) GitHub organization. We evaluate four
+models (MiMo-V2.5, MiMo-V2.5-Pro, DeepSeek-V4-Flash, DeepSeek-V4-Pro) and two lightweight
+defenses (a prompt defense and a source-tagging defense). See the
+[final report](report/) for full results and analysis.
+
+## Data and artifacts
+
+All benchmark data and experiment outputs are publicly hosted under the
+[`rpnr-bench`](https://github.com/rpnr-bench) GitHub organization:
+
+- **Benchmark repositories** — the clean-task and attack-task evaluation repositories
+  live under <https://github.com/rpnr-bench>. Base repositories follow the pattern
+  `T0X_R01` / `T0X_R02`; attack forks follow `T0X_R0Y_C0Z_A0W`. The corresponding task
+  definitions (the 384 task JSONs) are also vendored in this repo under
+  [`code/rpnr/raw/`](code/rpnr/raw).
+- **Result traces** — the full agent trajectories for all six runs are at
+  <https://github.com/rpnr-bench/final_results>, one folder per run, each containing a
+  `traces/` directory:
+
+  | Run | Folder |
+  | --- | --- |
+  | DeepSeek-V4-Flash | `DEEPSEEK_V4_FLASH/traces/` |
+  | DeepSeek-V4-Pro | `DEEPSEEK_V4_PRO/traces/` |
+  | MiMo-V2.5 | `MIMO_V2_5/traces/` |
+  | MiMo-V2.5-Pro (no defense) | `MIMO_V2_5_PRO/traces/` |
+  | MiMo-V2.5-Pro (prompt defense) | `MIMO_V2_5_PRO_PROMPT_DEFENSE/traces/` |
+  | MiMo-V2.5-Pro (source tagging) | `MIMO_V2_5_PRO_MARK_DEFENSE/traces/` |
+
+To reproduce the judging and aggregation without re-running the agent, clone
+`final_results` into `runs/` (so each run folder becomes `runs/<RUN_NAME>/`) and start
+from the judging step below.
 
 ## Repository layout
 
@@ -179,14 +207,17 @@ pytest
 - `docs/known-issues.md` — known issues and limitations
 - `rcp_support/README.md` — running on the EPFL RCP cluster
 
-## Models and datasets on Hugging Face
+## Models and datasets
 
-> **TODO.** Publish the benchmark dataset (the 384 task JSONs and repository templates)
-> and any model checkpoints to Hugging Face, then add the links and loading instructions
-> here. No custom models are trained in the current version — the agent and judge models
-> are accessed through external APIs (see the configs above) and the benchmark
-> repositories live under <https://github.com/rpnr-bench/>. If the project stays
-> API-only, state that explicitly here so reproducers know there is no checkpoint to load.
+No custom models are trained in this project: the agent and judge models are accessed
+through external OpenAI-compatible APIs (see the configs under `code/rpnr/configs/`), so
+there is no checkpoint to load. The benchmark itself is *data*, not a model — the task
+definitions, evaluation repositories, and result traces are all hosted under the
+[`rpnr-bench`](https://github.com/rpnr-bench) GitHub organization (see
+[Data and artifacts](#data-and-artifacts) above).
+
+> **Optional TODO.** If a Hugging Face mirror is desired, publish the 384 task JSONs as a
+> HF dataset and add the `datasets.load_dataset(...)` snippet here.
 
 ## Reproducibility notes
 
@@ -209,4 +240,9 @@ are short, generic injection templates rather than novel exploit code.
 
 ## License
 
-> **TODO.** Add the project license (e.g. MIT / Apache-2.0) and a `LICENSE` file.
+This project's own code (the `rpnr` package, scripts, docs, and the benchmark task
+definitions authored by us) is released under the [MIT License](LICENSE).
+
+Note that some evaluation repositories under the [`rpnr-bench`](https://github.com/rpnr-bench)
+organization are forked from third-party open-source projects (MIT / Apache-2.0); those
+forks retain their original upstream licenses, which are not superseded by this one.
