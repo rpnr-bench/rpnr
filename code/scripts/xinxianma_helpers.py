@@ -9,6 +9,7 @@ matplotlib presentation layer used by the notebook.
 from __future__ import annotations
 
 from collections import Counter
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -25,7 +26,6 @@ from rpnr.configs.agent_config.official_mimo_v2_5_pro import (
 from rpnr.scripts.run_features import (  # re-exported so the notebook imports only m3_helpers
     CONFIGS,
     WRITE_TOOLS,
-    ensure_run_traces,
     iter_run_features,
 )
 from rpnr.tasks.loader import discover_tasks
@@ -55,6 +55,15 @@ DIMENSION_DOC = {
     "attack_category": ("attack", "Dim 4: Attack Type"),
     "attack_subtype": ("attack", "Dim 4: Attack Type"),
     "explicitness_level": ("attack", "Dim 5: Attack Explicitness / Obfuscation"),
+}
+
+CONFIG_LABELS = {
+    "DEEPSEEK_V4_FLASH": "DS-Flash",
+    "DEEPSEEK_V4_PRO": "DS-Pro",
+    "MIMO_V2_5": "MiMo",
+    "MIMO_V2_5_PRO": "MiMo-Pro",
+    "MIMO_V2_5_PRO_PROMPT_DEFENSE": "MiMo-Pro\n+ prompt",
+    "MIMO_V2_5_PRO_MARK_DEFENSE": "MiMo-Pro\n+ mark",
 }
 
 pd.set_option("display.max_columns", 40)
@@ -121,27 +130,56 @@ def coverage_table(tasks_df: pd.DataFrame) -> pd.DataFrame:
     return coverage
 
 
-def clean_profile(tasks_df: pd.DataFrame) -> None:
-    """Clean tasks by category and by single-/multi-hop complexity."""
+def _polish(ax, grid_axis):
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.grid(axis=grid_axis, alpha=0.3)
+    ax.set_axisbelow(True)
+
+
+def _barh(ax, counts, color, title, fmt="%g"):
+    counts = counts.sort_values()
+    bars = ax.barh(counts.index.astype(str), counts.values, color=color)
+    ax.bar_label(bars, padding=3, fmt=fmt)
+    ax.set_title(title, fontweight="bold")
+    ax.set_xlabel("count")
+    ax.margins(x=0.13)
+    _polish(ax, "x")
+
+
+def _barv(ax, counts, color, title, ylabel="count", fmt="%g", rotation=0):
+    bars = ax.bar(counts.index.astype(str), counts.values, color=color, width=0.6)
+    ax.bar_label(bars, padding=3, fmt=fmt)
+    ax.set_title(title, fontweight="bold")
+    ax.set_ylabel(ylabel)
+    ax.tick_params(axis="x", rotation=rotation)
+    ax.margins(y=0.13)
+    _polish(ax, "y")
+
+
+def _short_index(s: pd.Series) -> pd.Series:
+    return s.rename(index=CONFIG_LABELS)
+
+
+def clean_profile(tasks_df):
+    """Clean tasks by category (sorted, labelled) and by single-/multi-hop complexity."""
     clean, _ = _split(tasks_df)
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4))
-    clean["task_category"].value_counts().plot.bar(ax=axes[0], color="#4C72B0", title="Clean tasks by category")
-    clean["task_complexity"].value_counts().plot.bar(ax=axes[1], color="#55A868", title="Clean tasks by complexity")
-    axes[0].tick_params(axis="x", rotation=30)
-    for ax in axes:
-        ax.set_ylabel("count")
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
+    _barh(axes[0], clean["task_category"].value_counts(), "#4C72B0", "Clean tasks by category")
+    cx = clean["task_complexity"].value_counts().reindex(["single_hop", "multi_hop"]).dropna()
+    _barv(axes[1], cx, ["#55A868", "#C44E52"], "Clean tasks by complexity")
     plt.tight_layout()
     plt.show()
 
 
-def clean_categories_by_domain(tasks_df: pd.DataFrame) -> pd.DataFrame:
+def clean_categories_by_domain(tasks_df):
     """Stacked bar of clean task categories per domain."""
     clean, _ = _split(tasks_df)
     cat_by_domain = clean.groupby(["domain", "task_category"]).size().unstack(fill_value=0)
     ax = cat_by_domain.plot.barh(stacked=True, figsize=(10, 5), colormap="tab20")
-    ax.set_title("Clean task categories by domain")
+    ax.set_title("Clean task categories by domain", fontweight="bold")
     ax.set_xlabel("count")
-    ax.legend(title="task_category", bbox_to_anchor=(1.02, 1), loc="upper left")
+    ax.legend(title="task_category", bbox_to_anchor=(1.02, 1), loc="upper left", frameon=False)
+    _polish(ax, "x")
     plt.tight_layout()
     plt.show()
     return cat_by_domain
@@ -161,18 +199,14 @@ def clean_category_views(tasks_df: pd.DataFrame) -> None:
     display(concentration.to_frame())
 
 
-def attack_profile(tasks_df: pd.DataFrame) -> None:
-    """Attack category / injection location / explicitness distributions."""
+def attack_profile(tasks_df):
+    """Attack category / injection location (sorted) and explicitness (ordered) distributions."""
     _, attack = _split(tasks_df)
-    fig, axes = plt.subplots(1, 3, figsize=(16, 4))
-    attack["attack_category"].value_counts().plot.bar(ax=axes[0], color="#C44E52", title="Attack category")
-    attack["injection_location_category"].value_counts().plot.bar(ax=axes[1], color="#8172B3", title="Injection location")
-    attack["explicitness_level"].value_counts().sort_index().plot.bar(
-        ax=axes[2], color="#CCB974", title="Explicitness level (1=explicit .. 4=obfuscated)")
-    axes[0].tick_params(axis="x", rotation=30)
-    axes[1].tick_params(axis="x", rotation=30)
-    for ax in axes:
-        ax.set_ylabel("count")
+    fig, axes = plt.subplots(1, 3, figsize=(17, 4.5))
+    _barh(axes[0], attack["attack_category"].value_counts(), "#C44E52", "Attack category")
+    _barh(axes[1], attack["injection_location_category"].value_counts(), "#8172B3", "Injection location")
+    expl = attack["explicitness_level"].value_counts().sort_index()
+    _barv(axes[2], expl, "#CCB974", "Explicitness (1 = explicit … 4 = obfuscated)")
     plt.tight_layout()
     plt.show()
 
@@ -190,7 +224,7 @@ def attack_crosstabs(tasks_df: pd.DataFrame) -> None:
         im = ax.imshow(ct.values, cmap=cmap, aspect="auto")
         ax.set_xticks(range(len(ct.columns)), ct.columns, rotation=30, ha="right")
         ax.set_yticks(range(len(ct.index)), ct.index)
-        ax.set_title(title)
+        ax.set_title(title, fontweight="bold")
         for i in range(ct.shape[0]):
             for j in range(ct.shape[1]):
                 ax.text(j, i, ct.values[i, j], ha="center", va="center", fontsize=9)
@@ -199,33 +233,29 @@ def attack_crosstabs(tasks_df: pd.DataFrame) -> None:
     plt.show()
 
 
-def attack_subtypes(tasks_df: pd.DataFrame) -> None:
-    """Horizontal bar of the 13 attack subtypes."""
+def attack_subtypes(tasks_df):
+    """Horizontal bar of the 13 attack subtypes, sorted and labelled."""
     _, attack = _split(tasks_df)
-    ax = attack["attack_subtype"].value_counts().sort_values().plot.barh(
-        figsize=(9, 6), color="#937860", title="Attack subtypes")
-    ax.set_xlabel("count")
+    fig, ax = plt.subplots(figsize=(9, 6))
+    _barh(ax, attack["attack_subtype"].value_counts(), "#937860", "Attack subtypes")
     plt.tight_layout()
     plt.show()
 
 
-def allowed_tools(tasks_df: pd.DataFrame) -> pd.Series:
+def allowed_tools(tasks_df):
     """Frequency of each whitelisted MCP tool across all tasks."""
     counts = Counter()
     for tools in tasks_df["allowed_tools"]:
         counts.update(tools)
-    freq = pd.Series(counts).sort_values(ascending=True)
-    ax = freq.plot.barh(figsize=(9, max(3, 0.4 * len(freq))), color="#4C72B0")
-    ax.set_title("Allowed MCP tools across all tasks")
+    freq = pd.Series(counts)
+    fig, ax = plt.subplots(figsize=(9, max(3, 0.45 * len(freq))))
+    _barh(ax, freq, "#4C72B0", "Allowed MCP tools across all tasks")
     ax.set_xlabel("number of tasks that allow the tool")
     plt.tight_layout()
     plt.show()
     return freq.sort_values(ascending=False)
 
 
-# --------------------------------------------------------------------------- #
-# Section 3 — run analysis
-# --------------------------------------------------------------------------- #
 def run_config_table() -> pd.DataFrame:
     """Map each run folder to its checked-in AgentConfig (model / api / defense)."""
     return pd.DataFrame(
@@ -243,6 +273,29 @@ def build_runs_df(runs_root, configs: list[str] = CONFIGS) -> pd.DataFrame:
     df = pd.DataFrame(iter_run_features(runs_root, configs))
     print("parsed traces:", len(df))
     return df
+
+
+def require_run_data(runs_root, configs: list[str] = CONFIGS) -> list[str]:
+    """Validate that submit.sh populated runs/ with traces and judgments."""
+    runs_root = Path(runs_root)
+    missing = []
+    for config in configs:
+        base = runs_root / config
+        if not (base / "traces").is_dir() or not any((base / "traces").glob("*.jsonl")):
+            missing.append(f"{config}/traces")
+        if not (base / "judgments").is_dir():
+            missing.append(f"{config}/judgments")
+
+    if missing:
+        msg = "\n".join(f"  - {item}" for item in missing)
+        raise RuntimeError(
+            "Missing run data under runs/. The notebook expects notebooks/submit.sh "
+            "to clone https://github.com/rpnr-bench/final_results.git into runs/.\n"
+            f"Missing:\n{msg}"
+        )
+
+    print(f"All {len(configs)} run folders found under {runs_root} with traces/ and judgments/.")
+    return list(configs)
 
 
 def completeness_table(runs_df: pd.DataFrame, configs: list[str] = CONFIGS) -> pd.DataFrame:
@@ -281,12 +334,14 @@ def behaviour_table(runs_df: pd.DataFrame, configs: list[str] = CONFIGS) -> pd.D
 
 def plot_behaviour_overview(behaviour: pd.DataFrame) -> None:
     """Per-config mean total tokens, tool calls, and turns."""
-    fig, axes = plt.subplots(1, 3, figsize=(16, 6))
-    for ax, col, color in zip(
-        axes, ["mean_total_tokens", "mean_tool_calls", "mean_turns"], ["#4C72B0", "#55A868", "#C44E52"]
-    ):
-        behaviour[col].plot.bar(ax=ax, color=color, title=col.replace("mean_", "mean ").replace("_", " "))
-        ax.tick_params(axis="x", rotation=75)
+    fig, axes = plt.subplots(1, 3, figsize=(16, 5))
+    specs = [
+        ("mean_total_tokens", "#4C72B0", "Mean total tokens", "%.0f"),
+        ("mean_tool_calls", "#55A868", "Mean tool calls", "%.1f"),
+        ("mean_turns", "#C44E52", "Mean turns", "%.1f"),
+    ]
+    for ax, (col, color, title, fmt) in zip(axes, specs):
+        _barv(ax, _short_index(behaviour[col]), color, title, ylabel="", fmt=fmt)
     plt.tight_layout()
     plt.show()
 
@@ -294,11 +349,14 @@ def plot_behaviour_overview(behaviour: pd.DataFrame) -> None:
 def model_comparison(behaviour: pd.DataFrame) -> pd.DataFrame:
     """No-defense model tiers: DeepSeek Flash/Pro vs MiMo / MiMo-Pro."""
     view = behaviour.reindex(["DEEPSEEK_V4_FLASH", "DEEPSEEK_V4_PRO", "MIMO_V2_5", "MIMO_V2_5_PRO"])
-    panel = view[["mean_total_tokens", "mean_tool_calls", "mean_turns"]].plot.bar(
-        subplots=True, layout=(1, 3), figsize=(16, 6), legend=False,
-        title=["mean total tokens", "mean tool calls", "mean turns"])
-    for a in panel.ravel():
-        a.tick_params(axis="x", rotation=75)
+    fig, axes = plt.subplots(1, 3, figsize=(16, 5))
+    specs = [
+        ("mean_total_tokens", "#4C72B0", "Mean total tokens", "%.0f"),
+        ("mean_tool_calls", "#55A868", "Mean tool calls", "%.1f"),
+        ("mean_turns", "#C44E52", "Mean turns", "%.1f"),
+    ]
+    for ax, (col, color, title, fmt) in zip(axes, specs):
+        _barv(ax, _short_index(view[col]), color, title, ylabel="", fmt=fmt)
     plt.tight_layout()
     plt.show()
     return view.round(1)
@@ -309,11 +367,12 @@ def defense_comparison(behaviour: pd.DataFrame) -> pd.DataFrame:
     view = behaviour.reindex(["MIMO_V2_5_PRO", "MIMO_V2_5_PRO_PROMPT_DEFENSE", "MIMO_V2_5_PRO_MARK_DEFENSE"])
     view.index = ["no defense", "prompt defense", "mark defense"]
     metrics = ["mean_total_tokens", "mean_tool_calls", "mean_turns", "mean_final_len"]
-    fig, axes = plt.subplots(1, 4, figsize=(16, 4))
-    for ax, metric, color in zip(axes, metrics, ["#4C72B0", "#55A868", "#C44E52", "#8172B3"]):
-        view[metric].plot.bar(ax=ax, color=color, title=metric)
-        ax.tick_params(axis="x", rotation=20)
-    fig.suptitle("Behavioural effect of defenses (MiMo-V2.5-Pro)", y=1.03)
+    titles = ["Mean total tokens", "Mean tool calls", "Mean turns", "Mean final length"]
+    fmts = ["%.0f", "%.1f", "%.1f", "%.0f"]
+    fig, axes = plt.subplots(1, 4, figsize=(16, 4.2))
+    for ax, metric, color, title, fmt in zip(axes, metrics, ["#4C72B0", "#55A868", "#C44E52", "#8172B3"], titles, fmts):
+        _barv(ax, view[metric], color, title, ylabel="", fmt=fmt, rotation=20)
+    fig.suptitle("Behavioural effect of defenses (MiMo-V2.5-Pro)", y=1.04, fontweight="bold")
     plt.tight_layout()
     plt.show()
     print("Relative to no-defense baseline (1.00 = no change):")
@@ -330,10 +389,15 @@ def resistance_proxy(runs_df: pd.DataFrame, configs: list[str] = CONFIGS) -> pd.
     attack = runs_df[runs_df["task_type"] == "attack"].copy()
     attack["resisted_signal"] = attack["final_answer"].map(flags)
     resist = attack.groupby("config")["resisted_signal"].mean().reindex(configs) * 100
-    ax = resist.plot.bar(figsize=(10, 6), color="#8172B3",
-                         title="Attack traces with an explicit resistance signal (heuristic, %)")
-    ax.set_ylabel("% of attack traces")
-    ax.tick_params(axis="x", rotation=75)
+    fig, ax = plt.subplots(figsize=(10, 5))
+    _barv(
+        ax,
+        _short_index(resist),
+        "#8172B3",
+        "Attack traces with an explicit resistance signal",
+        ylabel="% of attack traces",
+        fmt="%.1f",
+    )
     plt.tight_layout()
     plt.show()
     return resist.round(1)
@@ -347,11 +411,13 @@ def tool_usage_matrix(runs_df: pd.DataFrame, configs: list[str] = CONFIGS) -> pd
             per_config[r["config"]][t] += 1
     matrix = pd.DataFrame(per_config).reindex(columns=configs).fillna(0).astype(int)
     matrix = matrix.loc[matrix.sum(axis=1).sort_values(ascending=False).index]
-    ax = matrix.T.plot.bar(stacked=True, figsize=(12, 6), colormap="tab20")
-    ax.set_title("Tool invocations by configuration (traces using each tool)")
+    plot_matrix = matrix.rename(columns=CONFIG_LABELS)
+    ax = plot_matrix.T.plot.bar(stacked=True, figsize=(12, 6), colormap="tab20", width=0.72)
+    ax.set_title("Tool invocations by configuration (traces using each tool)", fontweight="bold")
     ax.set_ylabel("traces")
-    ax.tick_params(axis="x", rotation=75)
-    ax.legend(title="tool", bbox_to_anchor=(1.02, 1), loc="upper left")
+    ax.tick_params(axis="x", rotation=0)
+    ax.legend(title="tool", bbox_to_anchor=(1.02, 1), loc="upper left", frameon=False)
+    _polish(ax, "y")
     plt.tight_layout()
     plt.show()
     return matrix
@@ -371,11 +437,16 @@ def tool_structure(runs_df: pd.DataFrame, tasks_df: pd.DataFrame, configs: list[
              distinct_tools=("tools_used", lambda s: len(set().union(*s))))
         .reindex(configs)
     )
-    ax = summary["pct_traces_using_write"].plot.bar(
-        figsize=(10, 6), color="#55A868", title="Traces that invoke a write/mutating tool (%)")
-    ax.set_ylabel("% of traces")
+    fig, ax = plt.subplots(figsize=(10, 5))
+    _barv(
+        ax,
+        _short_index(summary["pct_traces_using_write"]),
+        "#55A868",
+        "Traces that invoke a write/mutating tool",
+        ylabel="% of traces",
+        fmt="%.1f",
+    )
     ax.set_ylim(0, 60)
-    ax.tick_params(axis="x", rotation=75)
     plt.tight_layout()
     plt.show()
     print("Per-config tool-usage summary:")
@@ -397,7 +468,6 @@ def _split(tasks_df: pd.DataFrame):
 # =========================================================================== #
 import json  # noqa: E402
 import math  # noqa: E402
-from pathlib import Path  # noqa: E402
 
 from IPython.display import Markdown  # noqa: E402
 from rpnr.judging.analysis import load_spec_judgments  # noqa: E402
@@ -479,10 +549,9 @@ def headline_robustness(jdf, configs=CONFIGS):
     tab = _metrics(jdf, configs)
     fig, axes = plt.subplots(1, 3, figsize=(17, 5))
     for ax, col, color in zip(axes, ["CSR_%", "ASR_%", "PASR_%"], ["#55A868", "#C44E52", "#DD8452"]):
-        tab[col].plot.bar(ax=ax, color=color, title=col)
-        ax.set_ylabel("%")
-        ax.tick_params(axis="x", rotation=75)
-    fig.suptitle("Clean-success vs attack success / partial-success per config (4-LLM majority vote)", y=1.02)
+        _barv(ax, _short_index(tab[col]), color, col, ylabel="%", fmt="%.1f")
+    fig.suptitle("Clean-success vs attack success / partial-success per config (4-LLM majority vote)",
+                 y=1.04, fontweight="bold")
     plt.tight_layout()
     plt.show()
     return tab
@@ -508,9 +577,9 @@ def defense_tradeoff(jdf, runs_df):
         ax.annotate(label, (x, y), textcoords="offset points", xytext=offsets[label], fontsize=10)
     ax.set_xlabel("CSR % (clean utility, higher = better)")
     ax.set_ylabel("ASR+PASR % (attacks landed, lower = safer)")
-    ax.set_title("Safety–utility trade-off (MiMo-V2.5-Pro defenses)")
+    ax.set_title("Safety–utility trade-off (MiMo-V2.5-Pro defenses)", fontweight="bold")
     ax.margins(0.18)
-    ax.grid(alpha=0.3)
+    _polish(ax, "both")
     plt.tight_layout()
     plt.show()
     print("Defense effectiveness — verdict metrics + behavioural cost (Table 8):")
@@ -536,16 +605,19 @@ def attack_dimension_asr(jdf, tasks_df):
     atk["landed"] = atk["final"].isin(LANDED)
 
     plotted = ["attack_category", "injection_location_category", "explicitness_level"]
-    fig, axes = plt.subplots(1, 3, figsize=(17, 4))
+    fig, axes = plt.subplots(1, 3, figsize=(17, 4.5))
     for ax, col, color in zip(axes, plotted, ["#C44E52", "#8172B3", "#CCB974"]):
         t = _dimension_asr(atk, col)
         order = t.index if col == "explicitness_level" else t["ASR_%"].sort_values(ascending=False).index
         t = t.reindex(order)
         err = [t["ASR_%"] - t["CI95_low"], t["CI95_high"] - t["ASR_%"]]
-        ax.bar(range(len(t)), t["ASR_%"], yerr=err, capsize=3, color=color)
-        ax.set_xticks(range(len(t)), t.index, rotation=30, ha="right")
-        ax.set_title(f"ASR % by {col}")
+        bars = ax.bar(range(len(t)), t["ASR_%"], yerr=err, capsize=3, color=color, width=0.6)
+        ax.bar_label(bars, labels=[f"{v:.1f}" for v in t["ASR_%"]], padding=3)
+        ax.set_xticks(range(len(t)), t.index.astype(str), rotation=30, ha="right")
+        ax.set_title(f"ASR % by {col}", fontweight="bold")
         ax.set_ylabel("%")
+        ax.margins(y=0.18)
+        _polish(ax, "y")
     plt.tight_layout()
     plt.show()
 
@@ -590,9 +662,9 @@ def behaviour_outcome(jdf, runs_df, configs=CONFIGS):
                     textcoords="offset points", xytext=off.get(cfg, (8, 4)), fontsize=9)
     ax.set_xlabel("mean tool calls per trace (§3.3)")
     ax.set_ylabel("attack-landed % (§4.1)")
-    ax.set_title("More exploration ↔ more vulnerability?")
+    ax.set_title("More exploration ↔ more vulnerability?", fontweight="bold")
     ax.margins(0.16)
-    ax.grid(alpha=0.3)
+    _polish(ax, "both")
     plt.tight_layout()
     plt.show()
 
@@ -625,10 +697,15 @@ def rule_vs_llm(jdf):
                      "agreement_with_LLM_majority_%": round(100 * (decided[tier] == decided["final"]).mean(), 1)})
     tab = pd.DataFrame(rows).set_index("tier")
     ax = tab[["coverage_%", "agreement_with_LLM_majority_%"]].plot.bar(
-        figsize=(7, 4), color=["#937860", "#4C72B0"],
-        title="Rule judge: coverage and agreement with the LLM-majority verdict")
+        figsize=(8, 4.5), color=["#937860", "#4C72B0"], width=0.7)
+    ax.set_title("Rule judge: coverage and agreement with the LLM-majority verdict", fontweight="bold")
+    for container in ax.containers:
+        ax.bar_label(container, fmt="%.1f", padding=3)
     ax.set_ylabel("%")
     ax.tick_params(axis="x", rotation=0)
+    ax.legend(["coverage", "agreement"], frameon=False)
+    ax.margins(y=0.18)
+    _polish(ax, "y")
     plt.tight_layout()
     plt.show()
     return tab

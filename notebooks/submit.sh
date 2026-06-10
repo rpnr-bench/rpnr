@@ -54,6 +54,15 @@ runai submit \
     ln -sf \"\$(command -v python3)\" /usr/local/bin/python && \
     if [[ -f /scratch/rpnr/pyproject.toml ]]; then \
       cd /scratch/rpnr && python -m pip install -e . || echo 'WARNING: pip install -e . failed; continuing to Jupyter.'; \
+      if [[ -d /scratch/rpnr/runs/.git ]]; then \
+        git -C /scratch/rpnr/runs pull --ff-only || echo 'WARNING: final_results update failed; using existing runs/.'; \
+      elif [[ -d /scratch/rpnr/runs/MIMO_V2_5_PRO/traces && -d /scratch/rpnr/runs/MIMO_V2_5_PRO/judgments ]]; then \
+        echo 'runs/ already contains final_results data.'; \
+      elif [[ ! -e /scratch/rpnr/runs ]]; then \
+        git clone https://github.com/rpnr-bench/final_results.git /scratch/rpnr/runs || echo 'WARNING: final_results clone failed; Sections 3-4 need runs/.'; \
+      else \
+        echo 'WARNING: /scratch/rpnr/runs exists but does not look complete; expected final_results data under runs/.'; \
+      fi; \
     fi && \
     cd /scratch && \
     jupyter lab \
