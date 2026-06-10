@@ -165,9 +165,9 @@ def mark_demo(task, malicious: str | None = None) -> None:
 # Token/tool-call means are the measured per-task run values.
 _DEFENSE_RESULTS = pd.DataFrame(
     {
-        "ASR_%": [9.0, 5.6, 9.4],
-        "PASR_%": [4.2, 3.5, 4.5],
-        "CSR_%": [92.7, 95.8, 93.8],
+        "ASR_%": [7.6, 4.2, 8.0],
+        "PASR_%": [2.8, 2.4, 2.4],
+        "CSR_%": [91.7, 95.8, 91.7],
         "mean_tokens_k": [62.90, 70.68, 107.73],
     },
     index=["none", "prompt", "mark"],
@@ -175,9 +175,9 @@ _DEFENSE_RESULTS = pd.DataFrame(
 
 _MODEL_RESULTS = pd.DataFrame(
     {
-        "ASR_%": [16.7, 17.0, 10.4, 9.0],
-        "PASR_%": [8.7, 9.7, 2.4, 4.2],
-        "CSR_%": [94.8, 94.8, 93.8, 92.7],
+        "ASR_%": [13.9, 14.9, 8.7, 7.6],
+        "PASR_%": [6.9, 8.7, 1.4, 2.8],
+        "CSR_%": [91.7, 93.8, 90.6, 91.7],
     },
     index=["DeepSeek-V4-Flash", "DeepSeek-V4-Pro", "MiMo-V2.5", "MiMo-V2.5-Pro"],
 )
