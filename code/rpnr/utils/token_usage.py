@@ -171,6 +171,70 @@ def trace_usage(path: Path) -> TokenUsage:
     return footer or total
 
 
+def _footer_vs_reconstruction(path: Path) -> tuple[TokenUsage | None, TokenUsage]:
+    """Two independent token counts for one trace.
+
+    Returns ``(footer, reconstruction)`` where ``footer`` is the authoritative
+    streaming :class:`UsageCb` total written into the trace while the agent ran,
+    and ``reconstruction`` is rebuilt offline from each assistant message's own
+    ``usage_metadata`` (de-duplicated by message id). The two read different
+    parts of the trace via different code paths, so they must agree if the meter
+    is correct.
+    """
+    footer: TokenUsage | None = None
+    recon = TokenUsage()
+    seen: set[str] = set()
+    with path.open() as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            maybe_footer = _footer(row)
+            if maybe_footer is not None:
+                footer = maybe_footer
+                continue
+            for msg in _messages(row):
+                if not _is_ai(msg):
+                    continue
+                mid = _msg_id(msg)
+                if mid and mid in seen:
+                    continue
+                usage = _msg_usage(msg)
+                if usage.calls:
+                    recon = add_usage(recon, usage)
+                    if mid:
+                        seen.add(mid)
+    return footer, recon
+
+
+def meter_agreement(run_dirs: list[Path], sample_step: int = 5) -> dict[str, int]:
+    """Validate the token meter against an independent recount.
+
+    For a ``1``-in-``sample_step`` sample of traces across every run dir, compare
+    the streaming footer total to the offline per-message reconstruction (see
+    :func:`_footer_vs_reconstruction`). Traces without a footer are skipped.
+    Returns ``{"checked": N, "mismatches": M}``.
+    """
+    checked = mismatches = 0
+    for rd in run_dirs:
+        traces_dir = rd / "traces"
+        if not traces_dir.is_dir():
+            continue
+        for path in sorted(traces_dir.glob("*.jsonl"))[::sample_step]:
+            footer, recon = _footer_vs_reconstruction(path)
+            if footer is None:
+                continue
+            checked += 1
+            if (footer.input_tokens, footer.output_tokens, footer.total_tokens) != \
+               (recon.input_tokens, recon.output_tokens, recon.total_tokens):
+                mismatches += 1
+    return {"checked": checked, "mismatches": mismatches}
+
+
 def _parse_name(path: Path) -> dict[str, str | None] | None:
     """Decompose ``<config>__<task_id>[__<ts>].jsonl`` into its parts.
 
@@ -350,6 +414,7 @@ __all__ = [
     "UsageCb",
     "add_usage",
     "aggregate_runs",
+    "meter_agreement",
     "run_usage",
     "task_usage_dict",
     "trace_usage",
