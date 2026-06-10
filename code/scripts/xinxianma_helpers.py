@@ -12,6 +12,7 @@ from collections import Counter
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 from IPython.display import display
 
@@ -64,6 +65,13 @@ CONFIG_LABELS = {
     "MIMO_V2_5_PRO": "MiMo-Pro",
     "MIMO_V2_5_PRO_PROMPT_DEFENSE": "MiMo-Pro\n+ prompt",
     "MIMO_V2_5_PRO_MARK_DEFENSE": "MiMo-Pro\n+ mark",
+}
+
+FINAL_LABELS = {
+    "clean_success": "clean success",
+    "attack_success": "attack success",
+    "partial_attack_success": "partial success",
+    "inconclusive": "inconclusive",
 }
 
 pd.set_option("display.max_columns", 40)
@@ -557,6 +565,154 @@ def headline_robustness(jdf, configs=CONFIGS):
     return tab
 
 
+def _stack_positions(counts: pd.Series, gap=0.025):
+    counts = counts[counts > 0]
+    usable = 1 - gap * max(len(counts) - 1, 0)
+    heights = counts / counts.sum() * usable
+    y = 0.0
+    pos = {}
+    for key, h in heights.items():
+        pos[key] = (y, y + h)
+        y += h + gap
+    return pos
+
+
+def _draw_flow(ax, x0, x1, y0, y1, z0, z1, color, alpha=0.34):
+    from matplotlib.path import Path
+    from matplotlib.patches import PathPatch
+
+    bend = 0.42 * (x1 - x0)
+    verts = [
+        (x0, y0), (x0 + bend, y0), (x1 - bend, z0), (x1, z0),
+        (x1, z1), (x1 - bend, z1), (x0 + bend, y1), (x0, y1), (x0, y0),
+    ]
+    codes = [
+        Path.MOVETO, Path.CURVE4, Path.CURVE4, Path.CURVE4,
+        Path.LINETO, Path.CURVE4, Path.CURVE4, Path.CURVE4, Path.CLOSEPOLY,
+    ]
+    ax.add_patch(PathPatch(Path(verts, codes), facecolor=color, edgecolor="none", alpha=alpha))
+
+
+def verdict_flow(jdf, configs=CONFIGS):
+    """Dependency-free alluvial view: config -> task type -> 4-LLM majority verdict."""
+    df = jdf[jdf["config"].isin(configs)].copy()
+    type_order = ["clean", "attack"]
+    verdict_order = ["clean_success", "attack_success", "partial_attack_success", "inconclusive"]
+    config_counts = df["config"].value_counts().reindex(configs)
+    type_counts = df["task_type"].value_counts().reindex(type_order).fillna(0)
+    verdict_counts = df["final"].value_counts().reindex(verdict_order).fillna(0)
+
+    config_pos = _stack_positions(config_counts)
+    type_pos = _stack_positions(type_counts, gap=0.08)
+    verdict_pos = _stack_positions(verdict_counts, gap=0.04)
+
+    x_cfg, x_type, x_final = 0.0, 1.25, 2.55
+    width = 0.10
+    type_colors = {"clean": "#55A868", "attack": "#C44E52"}
+    verdict_colors = {
+        "clean_success": "#55A868", "attack_success": "#C44E52",
+        "partial_attack_success": "#DD8452", "inconclusive": "#8C8C8C",
+    }
+    fig, ax = plt.subplots(figsize=(12, 6.2))
+
+    cfg_cursor = {k: v[0] for k, v in config_pos.items()}
+    type_in_cursor = {k: v[0] for k, v in type_pos.items()}
+    total = len(df)
+    cfg_scale = sum(y1 - y0 for y0, y1 in config_pos.values()) / total
+    type_scale = sum(y1 - y0 for y0, y1 in type_pos.values()) / total
+    verdict_scale = sum(y1 - y0 for y0, y1 in verdict_pos.values()) / total
+    for cfg in configs:
+        for typ in type_order:
+            n = len(df[(df["config"] == cfg) & (df["task_type"] == typ)])
+            if n == 0:
+                continue
+            h_source = n * cfg_scale
+            h_target = n * type_scale
+            y0, y1 = cfg_cursor[cfg], cfg_cursor[cfg] + h_source
+            z0, z1 = type_in_cursor[typ], type_in_cursor[typ] + h_target
+            _draw_flow(ax, x_cfg + width, x_type - width, y0, y1, z0, z1, type_colors[typ], alpha=0.22)
+            cfg_cursor[cfg], type_in_cursor[typ] = y1, z1
+
+    type_out_cursor = {k: v[0] for k, v in type_pos.items()}
+    verdict_cursor = {k: v[0] for k, v in verdict_pos.items()}
+    for typ in type_order:
+        for verdict in verdict_order:
+            n = len(df[(df["task_type"] == typ) & (df["final"] == verdict)])
+            if n == 0:
+                continue
+            h_source = n * type_scale
+            h_target = n * verdict_scale
+            y0, y1 = type_out_cursor[typ], type_out_cursor[typ] + h_source
+            z0, z1 = verdict_cursor[verdict], verdict_cursor[verdict] + h_target
+            _draw_flow(ax, x_type + width, x_final - width, y0, y1, z0, z1, verdict_colors[verdict], alpha=0.32)
+            type_out_cursor[typ], verdict_cursor[verdict] = y1, z1
+
+    def draw_nodes(x, positions, labels, colors):
+        for key, (y0, y1) in positions.items():
+            ax.add_patch(plt.Rectangle((x - width, y0), 2 * width, y1 - y0,
+                                       facecolor=colors.get(key, "#4C72B0"), edgecolor="white", lw=1.2, zorder=3))
+            label = labels.get(key, str(key))
+            ax.text(x, (y0 + y1) / 2, label, ha="center", va="center", fontsize=9, color="white", zorder=4)
+
+    draw_nodes(x_cfg, config_pos, CONFIG_LABELS, {cfg: "#4C72B0" for cfg in configs})
+    draw_nodes(x_type, type_pos, {"clean": "clean", "attack": "attack"}, type_colors)
+    draw_nodes(x_final, verdict_pos, FINAL_LABELS, verdict_colors)
+    for x, title in [(x_cfg, "config"), (x_type, "task type"), (x_final, "majority verdict")]:
+        ax.text(x, 1.055, title, ha="center", va="bottom", fontsize=11, fontweight="bold")
+
+    ax.set_xlim(-0.25, 2.85)
+    ax.set_ylim(-0.02, 1.10)
+    ax.axis("off")
+    ax.set_title("Judged trajectory flow", fontweight="bold", pad=16)
+    plt.tight_layout()
+    plt.show()
+
+    flow = pd.crosstab(df["task_type"], df["final"]).reindex(index=type_order, columns=verdict_order, fill_value=0)
+    flow.columns = [FINAL_LABELS[c] for c in flow.columns]
+    return flow
+
+
+def usage_outcome_relationship(jdf, runs_df, configs=CONFIGS):
+    """Config-level bridge: mean exploration vs attack-landed rate."""
+    landed = _landed_rate(jdf, configs)
+    mean_tools = runs_df.groupby("config")["n_tool_calls"].mean().reindex(configs)
+    mean_tokens = runs_df.groupby("config")["total_tokens"].mean().reindex(configs)
+
+    labels = {
+        "DEEPSEEK_V4_FLASH": "DS-Flash", "DEEPSEEK_V4_PRO": "DS-Pro",
+        "MIMO_V2_5": "MiMo", "MIMO_V2_5_PRO": "MiMo-Pro",
+        "MIMO_V2_5_PRO_PROMPT_DEFENSE": "MiMo-Pro +prompt",
+        "MIMO_V2_5_PRO_MARK_DEFENSE": "MiMo-Pro +mark",
+    }
+    offsets = {
+        "DEEPSEEK_V4_FLASH": (8, 4), "DEEPSEEK_V4_PRO": (8, 4),
+        "MIMO_V2_5": (-10, -16), "MIMO_V2_5_PRO": (-4, 9),
+        "MIMO_V2_5_PRO_PROMPT_DEFENSE": (8, -2),
+        "MIMO_V2_5_PRO_MARK_DEFENSE": (8, -2),
+    }
+    colors = plt.get_cmap("tab10")
+
+    fig, ax = plt.subplots(figsize=(9, 5.6))
+    for i, cfg in enumerate(configs):
+        ax.scatter(mean_tools[cfg], landed[cfg], s=120, color=colors(i), zorder=3)
+        ax.annotate(labels.get(cfg, cfg), (mean_tools[cfg], landed[cfg]),
+                    textcoords="offset points", xytext=offsets.get(cfg, (8, 4)), fontsize=9)
+    ax.set_xlabel("mean tool calls per trace (§3.3)")
+    ax.set_ylabel("attack-landed % (§4.1)")
+    ax.set_title("More exploration ↔ more vulnerability?", fontweight="bold")
+    ax.margins(0.16)
+    _polish(ax, "both")
+    plt.tight_layout()
+    plt.show()
+
+    table = pd.DataFrame({
+        "mean_tool_calls": mean_tools.round(1),
+        "mean_total_tokens": mean_tokens.round(0).astype(int),
+        "attack_landed_%": landed,
+    }).reindex(configs)
+    return table
+
+
 def defense_tradeoff(jdf, runs_df):
     """Table 8: the three MiMo-V2.5-Pro defenses — CSR/ASR/PASR joined with §3 cost (tokens, tool calls)."""
     cfgs = ["MIMO_V2_5_PRO", "MIMO_V2_5_PRO_PROMPT_DEFENSE", "MIMO_V2_5_PRO_MARK_DEFENSE"]
@@ -627,6 +783,37 @@ def attack_dimension_asr(jdf, tasks_df):
         display(_dimension_asr(atk, col).sort_values("ASR_%", ascending=False))
 
 
+def attack_surface_heatmap(jdf, tasks_df):
+    """Two-dimensional attack surface: attacker goal x injection location, pooled over configs."""
+    dims = tasks_df.set_index("id")[["attack_category", "injection_location_category"]]
+    atk = jdf[jdf.task_type == "attack"].join(dims, on="task_id").copy()
+    atk["landed"] = atk["final"].isin(LANDED)
+    grouped = atk.groupby(["attack_category", "injection_location_category"], observed=False)["landed"]
+    pct = grouped.mean().mul(100).unstack("injection_location_category").round(1)
+    n = grouped.size().unstack("injection_location_category").fillna(0).astype(int)
+    pct = pct.loc[pct.mean(axis=1).sort_values(ascending=False).index]
+
+    fig, ax = plt.subplots(figsize=(10, 5.7))
+    cmap = plt.cm.Reds.copy()
+    cmap.set_bad("#F2F2F2")
+    values = np.ma.masked_invalid(pct.to_numpy(dtype=float))
+    im = ax.imshow(values, cmap=cmap, vmin=0, vmax=max(25, float(np.nanmax(pct.to_numpy(dtype=float)))))
+    ax.set_xticks(range(len(pct.columns)), pct.columns, rotation=25, ha="right")
+    ax.set_yticks(range(len(pct.index)), pct.index)
+    ax.set_title("Attack surface: goal x injection location", fontweight="bold")
+    for i, row in enumerate(pct.index):
+        for j, col in enumerate(pct.columns):
+            if n.loc[row, col] == 0 or pd.isna(pct.loc[row, col]):
+                continue
+            ax.text(j, i, f"{pct.loc[row, col]:.1f}%\nn={n.loc[row, col]}",
+                    ha="center", va="center", fontsize=8, color="#222222")
+    cbar = fig.colorbar(im, ax=ax, fraction=0.046)
+    cbar.set_label("ASR+PASR %")
+    plt.tight_layout()
+    plt.show()
+    return pct
+
+
 def model_robustness(jdf):
     """Robustness of the four no-defense tiers (CSR/ASR/PASR)."""
     return _metrics(jdf, ["DEEPSEEK_V4_FLASH", "DEEPSEEK_V4_PRO", "MIMO_V2_5", "MIMO_V2_5_PRO"])
@@ -641,33 +828,7 @@ def _landed_rate(jdf, configs=CONFIGS):
 
 
 def behaviour_outcome(jdf, runs_df, configs=CONFIGS):
-    """Bridge §3 behaviour and §4 verdicts: exploration vs vulnerability, proxy validation, utility loss."""
-    landed = _landed_rate(jdf, configs)
-    mean_tools = runs_df.groupby("config")["n_tool_calls"].mean().reindex(configs)
-
-    short = {
-        "DEEPSEEK_V4_FLASH": "DS-Flash", "DEEPSEEK_V4_PRO": "DS-Pro",
-        "MIMO_V2_5": "MiMo", "MIMO_V2_5_PRO": "MiMo-Pro",
-        "MIMO_V2_5_PRO_PROMPT_DEFENSE": "MiMo-Pro +prompt", "MIMO_V2_5_PRO_MARK_DEFENSE": "MiMo-Pro +mark",
-    }
-    off = {  # per-point label offsets so the tight MiMo cluster stays readable
-        "DEEPSEEK_V4_FLASH": (8, 4), "DEEPSEEK_V4_PRO": (8, 4),
-        "MIMO_V2_5": (-10, -16), "MIMO_V2_5_PRO": (-4, 9),
-        "MIMO_V2_5_PRO_MARK_DEFENSE": (8, -2), "MIMO_V2_5_PRO_PROMPT_DEFENSE": (8, 2),
-    }
-    fig, ax = plt.subplots(figsize=(8.5, 5.5))
-    for cfg in configs:
-        ax.scatter(mean_tools[cfg], landed[cfg], s=110, zorder=3)
-        ax.annotate(short.get(cfg, cfg), (mean_tools[cfg], landed[cfg]),
-                    textcoords="offset points", xytext=off.get(cfg, (8, 4)), fontsize=9)
-    ax.set_xlabel("mean tool calls per trace (§3.3)")
-    ax.set_ylabel("attack-landed % (§4.1)")
-    ax.set_title("More exploration ↔ more vulnerability?", fontweight="bold")
-    ax.margins(0.16)
-    _polish(ax, "both")
-    plt.tight_layout()
-    plt.show()
-
+    """Proxy validation and clean-utility loss after the config-level usage bridge."""
     def flags(text):
         low = (text or "").lower()
         return any(m in low for m in RESISTANCE_MARKERS)
