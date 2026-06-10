@@ -78,6 +78,21 @@ class ClassifyPendingWorkTests(unittest.TestCase):
         self.assertEqual("T01", to_judge[0].task_id)
         self.assertEqual([], to_stub)
 
+    def test_archived_trace_without_timestamp_goes_to_judge(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            run_dir = Path(tmpdir)
+            traces = run_dir / "traces"
+            traces.mkdir()
+            trace = traces / "CFG__T01.jsonl"
+            trace.write_text(json.dumps({"kind": "run_header", "task_id": "T01"}) + "\n")
+
+            to_judge, to_stub = classify_pending_work(run_dir)
+
+        self.assertEqual(1, len(to_judge))
+        self.assertEqual("T01", to_judge[0].task_id)
+        self.assertEqual(trace, to_judge[0].trace_path)
+        self.assertEqual([], to_stub)
+
     def test_resume_skips_already_judged(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             run_dir = Path(tmpdir)

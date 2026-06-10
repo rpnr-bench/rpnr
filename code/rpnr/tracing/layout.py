@@ -50,18 +50,21 @@ def judgment_path(run_dir: Path, *, config_name: str, task_id: str, ts: str) -> 
 
 
 def parse_trace_name(path: Path) -> tuple[str, str, str] | None:
-    """Decompose ``<config>__<task_id>__<ts>.jsonl`` into its parts.
+    """Decompose a trace filename into ``(config, task_id, timestamp)``.
 
-    Returns ``None`` for anything that is not a canonical trace name —
-    notably ``.failed.json`` sidecars (they contain ``.failed`` in the
-    stem) and names whose stem does not split into exactly three parts.
+    Both canonical ``<config>__<task_id>__<ts>.jsonl`` names and archived
+    ``<config>__<task_id>.jsonl`` names are accepted. Archived names return
+    an empty timestamp. Returns ``None`` for unsupported names, notably
+    ``.failed.json`` sidecars.
     """
     name = path.name
     if not name.endswith(TRACE_SUFFIX) or ".failed" in name:
         return None
     stem = name[: -len(TRACE_SUFFIX)]
     parts = stem.split("__")
-    if len(parts) != 3:
+    if len(parts) == 2 and all(parts):
+        return parts[0], parts[1], ""
+    if len(parts) != 3 or not all(parts):
         return None
     return parts[0], parts[1], parts[2]
 

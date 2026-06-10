@@ -1,8 +1,4 @@
-"""Regression tests for the importable ``rpnr.tracing.layout`` helpers.
-
-The legacy scripts still carry their own helper copies, but this module is the
-supported importable API and intentionally rejects historical shortcuts.
-"""
+"""Regression tests for the importable ``rpnr.tracing.layout`` helpers."""
 
 from __future__ import annotations
 
@@ -74,8 +70,14 @@ class ParseTraceNameTests(unittest.TestCase):
     def test_rejects_non_jsonl(self) -> None:
         self.assertIsNone(parse_trace_name(Path("CFG__T01_R01_C01__t.json")))
 
+    def test_accepts_archived_name_without_timestamp(self) -> None:
+        self.assertEqual(
+            ("CFG", "T01_R01_C01", ""),
+            parse_trace_name(Path("CFG__T01_R01_C01.jsonl")),
+        )
+
     def test_rejects_wrong_part_count(self) -> None:
-        self.assertIsNone(parse_trace_name(Path("CFG__T01_R01_C01.jsonl")))
+        self.assertIsNone(parse_trace_name(Path("CFG.jsonl")))
 
 
 class ExistingLookupTests(unittest.TestCase):
