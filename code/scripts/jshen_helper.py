@@ -1,7 +1,7 @@
 """Helpers for notebooks/Jiajun_Shen_405595.ipynb.
 
 Data-processing + plotting helpers so the notebook only *calls* functions.
-Reuses the (CLI-independent) functions in ``scripts/aggregate.py`` and the
+Reuses the (CLI-independent) functions in ``code/scripts/aggregate.py`` and the
 ``rpnr`` library; needs only pandas + matplotlib (already installed).
 
 Conventions
@@ -23,8 +23,9 @@ import pandas as pd
 
 _ROOT = Path(__file__).resolve().parents[2]
 
-# --- reuse scripts/aggregate.py without disturbing its CLI -----------------
-_spec = importlib.util.spec_from_file_location("rpnr_aggregate", _ROOT / "scripts" / "aggregate.py")
+# --- reuse code/scripts/aggregate.py (sibling file) without disturbing its CLI ---
+_spec = importlib.util.spec_from_file_location(
+    "rpnr_aggregate", Path(__file__).resolve().parent / "aggregate.py")
 agg = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(agg)  # also puts code/ on sys.path so rpnr imports
 
